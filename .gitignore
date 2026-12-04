@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.db
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+dist/
+.env
+.env.local
+.coverage
+backend/artifacts/
