@@ -76,7 +76,7 @@ For API exploration, open `http://127.0.0.1:8000/docs`. `POST /auth/login` retur
 
 Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`. All protected routes require a JWT and enforce roles server-side. Control maps `VPN access` to `Network Access` and `Other / unclear` to `SUPPORT_DESK_LEGACY_OTHER_TEAM` (default `Endpoint Support`). Assignment history records each team transition; triage itself is not counted as a resolver team.
 
-Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, the five exclusive time buckets, approval/CSAT/reopen/repeat/intake measures, and triage age; `/analytics/decision` for the seeded 2,000-resample employee-cluster intervals and SCALE/ITERATE/STOP rules; and `/analytics/shadow-report` for classifier hold-out precision by band. These outputs are synthetic diagnostics, not evidence of treatment impact.
+Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, the five exclusive time buckets, approval/CSAT/reopen/repeat/intake measures, and triage/stuck counts; `/analytics/decision` for the seeded 2,000-resample employee-cluster intervals and SCALE/ITERATE/STOP rules; and `/analytics/shadow-report` for classifier hold-out precision by band. These outputs are synthetic diagnostics, not evidence of treatment impact. The public `/calculator` endpoint and the sign-in page's impact calculator use the slide-deck scenario assumptions; the desk-wide planning expansion is calibrated to 13.4h and is explicitly not a measured effect.
 
 ## Milestones
 
@@ -88,11 +88,11 @@ Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, t
 6. Five-bucket/per-arm analytics, employee-cluster bootstrap intervals, and go/stop rules: implemented and tested; seeded baseline is not treatment-effect evidence.
 7. P75/P90 stuck-ticket flags, one-time escalation audit, and admin overrides: implemented.
 8. Intake timing, CSAT, reopen, and repeat-contact UI: implemented; abandonment uses the 30-minute threshold.
-9. Impact calculator: pending.
+9. Impact calculator: implemented with deck-calibrated scenario estimates, overlap sensitivity, and sliders.
 10. Frontend page/API decomposition and decision/calculator views: partial; role workspaces are working.
 11. Startup seeding, CORS, and deployment configuration: pending.
 12. Full slide-to-screen documentation and end-to-end smoke script: pending.
 
 ## Limitations
 
-All generated ticket text, users, and outcomes are synthetic. Every analyst/admin screen displays: **Synthetic data - no real accuracy or effect is claimed**. The calibrated classifier is evaluated on a stratified hold-out split of this synthetic generator; the resulting accuracy is a property of that generated language, not real-world accuracy. Tickets do not notify a company support desk or connect to its identity systems. Approving a request does not grant access; any later provisioning would require a separate authorized human/team process. The impact calculator and production deployment hardening are not implemented. Open tickets are flagged against the closed synthetic baseline's P75/P90 duration thresholds; admins can override either threshold. Use synthetic examples only and never enter live employee data.
+All generated ticket text, users, and outcomes are synthetic. Every analyst/admin screen displays: **Synthetic data - no real accuracy or effect is claimed**. The calibrated classifier is evaluated on a stratified hold-out split of this synthetic generator; the resulting accuracy is a property of that generated language, not real-world accuracy. Tickets do not notify a company support desk or connect to its identity systems. Approving a request does not grant access; any later provisioning would require a separate authorized human/team process. The impact calculator is a deck-calibrated planning model, not an observed outcome; production deployment hardening is not implemented. Open tickets are flagged against the closed synthetic baseline's P75/P90 duration thresholds; admins can override either threshold. Use synthetic examples only and never enter live employee data.

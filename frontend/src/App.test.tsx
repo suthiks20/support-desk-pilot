@@ -170,6 +170,55 @@ describe("employee ticket portal", () => {
     await waitFor(() => expect(screen.getByText("Your request has been reopened.")).toBeInTheDocument());
   });
 
+  it("shows deck-calibrated calculator values and applies slider changes", async () => {
+    const makeReport = (pilotResult: number) => ({
+      synthetic: true,
+      label: "Deck-calibrated planning model - not measured impact",
+      baseline_hours: 23.26,
+      scenario_inputs: {
+        conservative: { routing_savings_hours: 1.18, approval_savings_hours: 0, stuck_savings_hours: 0, repeat_savings_hours: 0, overlap_percent: 20 },
+        planning: { routing_savings_hours: 2.46, approval_savings_hours: 2.19, stuck_savings_hours: 1.2, repeat_savings_hours: 0.39, overlap_percent: 20 },
+        optimistic: { routing_savings_hours: 4.14, approval_savings_hours: 3.2, stuck_savings_hours: 2.4, repeat_savings_hours: 0.57, overlap_percent: 20 },
+      },
+      scenario_labels: { conservative: "Conservative (20% / 6h)", planning: "Planning (15% / 10h)", optimistic: "Optimistic" },
+      calculation: {
+        scenario: "planning",
+        overlap_percent: 20,
+        baseline_hours: 23.26,
+        components: { routing: 2.46, approval: 2.19, stuck: 1.2, repeat: 0.39 },
+        gross_savings_hours: 6.24,
+        net_savings_hours: 4.99,
+        pilot_result_hours: pilotResult,
+        pilot_reduction_percent: 21.46,
+        desk_wide_result_hours: 13.4,
+        pilot_tickets: 3500,
+        other_tickets: 8500,
+        target_hours: 10,
+        other_tickets_cut_hours: 16.66,
+        other_tickets_cut_percent: 71.64,
+        overlap_sensitivity: [
+          { overlap_percent: 0, pilot_result_hours: 17.02 },
+          { overlap_percent: 20, pilot_result_hours: 18.27 },
+          { overlap_percent: 40, pilot_result_hours: 19.52 },
+        ],
+      },
+    });
+    const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve({
+      ok: true,
+      json: async () => makeReport(url.includes("overlap_percent=0") ? 17.02 : 18.27),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Open impact calculator" }));
+    expect(await screen.findByRole("heading", { name: "Impact calculator" })).toBeInTheDocument();
+    expect(await screen.findByText("18.27h")).toBeInTheDocument();
+    expect(screen.getByText("0%: 17.02h")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Overlap adjustment"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Calculate estimate" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("overlap_percent=0")));
+    expect(await screen.findByText("17.02h")).toBeInTheDocument();
+  });
+
   it("shows a useful message when credentials are rejected", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
     render(<App />);

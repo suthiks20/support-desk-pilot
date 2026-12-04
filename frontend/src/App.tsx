@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowUpRight, CircleCheck, LifeBuoy, LockKeyhole } from "lucide-react";
+import CalculatorPage from "./CalculatorPage";
 import EmployeePortal from "./EmployeePortal";
 import StaffWorkspace from "./StaffWorkspace";
 
@@ -12,6 +13,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showCalculator, setShowCalculator] = useState(false);
 
   async function handleLogin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,12 +61,15 @@ export default function App() {
             <EmployeePortal session={session} onSignOut={() => setSession(null)} />
           ) : session ? (
             <StaffWorkspace session={session} onSignOut={() => setSession(null)} />
+          ) : showCalculator ? (
+            <CalculatorPage onBack={() => setShowCalculator(false)} />
           ) : (
             <>
               <div className="mb-7">
                 <div className="mb-4 grid size-10 place-items-center rounded-lg bg-[#edf3ee] text-[#397154]"><LockKeyhole size={19} /></div>
                 <h2 className="text-2xl font-semibold tracking-tight">Sign in to continue</h2>
                 <p className="mt-1 text-sm text-[#778078]">Use a seeded pilot account.</p>
+                <button type="button" onClick={() => setShowCalculator(true)} className="mt-4 h-9 rounded-lg border border-[#d6ded7] px-3 text-sm font-medium text-[#38443b]">Open impact calculator</button>
               </div>
               <form className="space-y-4" onSubmit={handleLogin}>
                 <label className="block text-sm font-medium text-[#38443b]">Username

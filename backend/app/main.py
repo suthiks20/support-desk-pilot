@@ -17,6 +17,7 @@ from app.routing import get_confidence_thresholds, get_shadow_mode, route_ticket
 from app.routes import admin as admin_routes
 from app.routes import analytics as analytics_routes
 from app.routes import approvals as approval_routes
+from app.routes import calculator as calculator_routes
 from app.routes import employee as employee_routes
 from app.routes import resolver as resolver_routes
 from app.routes import staff as staff_routes
@@ -52,6 +53,7 @@ app = FastAPI(title="Support Desk Pilot", version="0.1.0", lifespan=lifespan)
 app.include_router(staff_routes.router)
 app.include_router(resolver_routes.router)
 app.include_router(approval_routes.router)
+app.include_router(calculator_routes.router)
 app.include_router(employee_routes.router)
 app.include_router(admin_routes.router)
 app.include_router(analytics_routes.router)

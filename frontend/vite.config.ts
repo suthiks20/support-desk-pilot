@@ -13,6 +13,7 @@ export default defineConfig({
       "/approvals": "http://localhost:8000",
       "/analytics": "http://localhost:8000",
       "/admin": "http://localhost:8000",
+      "/calculator": "http://localhost:8000",
     },
   },
   test: { environment: "jsdom", setupFiles: "./src/test-setup.ts" },
