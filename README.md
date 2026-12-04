@@ -18,17 +18,24 @@ flowchart LR
 
 Requirements: Python 3.11+ and Node.js 20+.
 
-1. Copy `.env.example` to `.env`, then set `SUPPORT_DESK_JWT_SECRET` to a long random value and `SUPPORT_DESK_DEMO_PASSWORD` to a local demo password.
+1. Copy `.env.example` to `.env`, then replace the example JWT secret and demo password with local values. `SUPPORT_DESK_AUTO_SEED=true` seeds an empty database during startup; leave it off if you prefer to seed manually.
 2. In PowerShell, from the repository root:
 
    ```powershell
-   $env:SUPPORT_DESK_JWT_SECRET = "your-local-random-secret"
-   $env:SUPPORT_DESK_DEMO_PASSWORD = "your-local-demo-password"
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
    pip install -r backend\requirements.txt
    $env:PYTHONPATH = "backend"
-   python -m app.seed
+   uvicorn app.main:app --app-dir backend --reload
+   ```
+
+   On Linux/macOS, the equivalent backend setup is:
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r backend/requirements.txt
+   export PYTHONPATH=backend
    uvicorn app.main:app --app-dir backend --reload
    ```
 
@@ -40,9 +47,11 @@ Requirements: Python 3.11+ and Node.js 20+.
    npm run dev
    ```
 
-4. Sign in with any seeded role below. All demo accounts use the `SUPPORT_DESK_DEMO_PASSWORD` configured above. Team resolvers are named `resolver_<team_name_with_underscores>`. Set frontend `VITE_API_BASE` to an API origin when the frontend and backend are hosted separately; it defaults to relative URLs.
+   On Linux/macOS, use the same commands in a Bash shell.
 
-Schema changes use `Base.metadata.create_all` without Alembic. `create_all` creates missing tables but does not migrate columns on an existing SQLite file. For this schema update, point `SUPPORT_DESK_DATABASE_URL` at a fresh development database, then run `python -m app.seed`; back up any local data before replacing an existing database.
+4. Sign in with any seeded role below. All demo accounts use the `SUPPORT_DESK_DEMO_PASSWORD` configured above. Team resolvers are named `resolver_<team_name_with_underscores>`. Set `frontend/.env` from `frontend/.env.example` and configure `VITE_API_BASE` only when the API is on a different origin; it defaults to relative URLs.
+
+Startup creates missing tables and applies the small SQLite migration for stuck-ticket overrides and employee-reopen history. Back up any local database before upgrading. PostgreSQL uses `create_all` for new tables; use a fresh database for the demo deployment.
 
 | Role | Username |
 |---|---|
@@ -55,6 +64,15 @@ Schema changes use `Base.metadata.create_all` without Alembic. `create_all` crea
 | Team resolver | `resolver_network_access`, `resolver_identity_and_access`, `resolver_endpoint_support`, `resolver_software_packaging`, `resolver_security_operations`, `resolver_hr_systems`, `resolver_finance_apps` |
 
 Run checks from the repository root with `pytest`, and from `frontend` with `npm test` and `npm run build`.
+
+## Deploy the demo
+
+- **Render API:** `render.yaml` provisions the FastAPI service, generated JWT/demo-password secrets, startup seeding, and a SQLite demo database. SQLite on a hosted free instance is ephemeral; use a managed database for data that must persist.
+- **Vercel frontend:** `vercel.json` builds `frontend/` and rewrites `/auth`, `/tickets`, `/staff`, `/approvals`, `/analytics`, `/admin`, `/calculator`, `/intake`, and `/health` to `https://support-desk-api.onrender.com`. If the Render service hostname changes, update the rewrite destinations.
+- **Persistent PostgreSQL:** set `SUPPORT_DESK_DATABASE_URL` to a Neon connection string in SQLAlchemy format, for example `postgresql+psycopg://user:password@host/dbname?sslmode=require`. Keep `SUPPORT_DESK_AUTO_SEED=true` for a new demo database; startup seeds only when it contains no users.
+- **Direct cross-origin API:** if `VITE_API_BASE` points directly to the API instead of using Vercel rewrites, set `SUPPORT_DESK_CORS_ORIGINS` to the exact comma-separated frontend origins, such as `https://your-demo.vercel.app`. Do not use `*` for a deployed demo.
+
+`GET /health` returns `status`, `data` (`synthetic`), and `seeded` (whether synthetic baseline tickets are present). Startup trains the classifier from database examples when available and uses generated synthetic examples only when there are no trainable database rows.
 
 ## Raise and track a ticket
 
@@ -78,6 +96,44 @@ Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`
 
 Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, the five exclusive time buckets, approval/CSAT/reopen/repeat/intake measures, and triage/stuck counts; `/analytics/decision` for the seeded 2,000-resample employee-cluster intervals and SCALE/ITERATE/STOP rules; and `/analytics/shadow-report` for classifier hold-out precision by band. These outputs are synthetic diagnostics, not evidence of treatment impact. The public `/calculator` endpoint and the sign-in page's impact calculator use the slide-deck scenario assumptions; the desk-wide planning expansion is calibrated to 13.4h and is explicitly not a measured effect.
 
+## Five-minute demo
+
+1. Confirm `http://127.0.0.1:8000/health` reports `"seeded": true`. The seeded employee `employee_0001` is in control and `employee_0003` is in treatment; all seeded accounts use `SUPPORT_DESK_DEMO_PASSWORD`.
+2. Sign in as `employee_0001`, submit a VPN access request, then repeat with `employee_0003`. The treatment intake asks the extra questions and immediately opens a human approval request; control uses the category-only intake.
+3. Use `demo_triage_agent` to review `/staff/triage/queue` and route any low-confidence item. Use the assigned team's `resolver_<team_name_with_underscores>` account to start work. Control privileged requests reach approval after the resolver accepts them.
+4. Sign in as `demo_approver` and decide the pending items. This records a human decision only; no access is granted. Close the tickets as the resolver, then return to the employee account to submit CSAT or reopen.
+5. Sign in as `demo_analyst` to compare `/analytics/summary` and `/analytics/shadow-report`; use `demo_admin` for stuck thresholds and the audit log. Open the calculator for scenario estimates.
+
+Run the end-to-end API smoke workflow against a running, freshly seeded server. It logs in as every role, creates and resolves one ticket per arm, and exercises approvals, feedback, reopen, analytics, admin, and calculator routes.
+
+PowerShell:
+
+```powershell
+$env:SUPPORT_DESK_DEMO_PASSWORD = "your-local-demo-password"
+python scripts\smoke.py --base-url http://127.0.0.1:8000
+```
+
+Bash:
+
+```bash
+export SUPPORT_DESK_DEMO_PASSWORD="your-local-demo-password"
+python scripts/smoke.py --base-url http://127.0.0.1:8000
+```
+
+### Slide-to-screen and API map
+
+| Pilot/deck concept | Screen or workflow | API |
+|---|---|---|
+| Employee intake and treatment/control comparison | Employee portal | `POST /intake/start`, `POST /tickets`, `GET /tickets` |
+| Human triage, routing, and hand-offs | Triage and resolver queues | `GET /staff/triage/queue`, `POST /staff/triage/tickets/{id}/route`, `GET /staff/resolver/queue`, `POST /staff/resolver/tickets/{id}/handoff` |
+| Human approval lane | Approvals queue | `GET /approvals`, `POST /approvals/{id}/decision` |
+| Resolution time, first touch, misroutes, CSAT, reopen, repeat contact, and intake timing | Analyst summary and decision report | `GET /analytics/summary`, `GET /analytics/decision` |
+| Synthetic classifier hold-out | Shadow report | `GET /analytics/shadow-report` |
+| Stuck-ticket P75/P90 flags and overrides | Staff queues and admin settings | `GET /admin/stuck-thresholds`, `PUT /admin/stuck-thresholds` |
+| Planning assumptions and sensitivity | Impact calculator | `GET /calculator` |
+| Configuration and auditability | Admin settings | `GET /admin/thresholds`, `GET /admin/audit` |
+| Deployment liveness and seed state | Health check | `GET /health` |
+
 ## Milestones
 
 1. Schema and assignment/intake events: implemented.
@@ -90,9 +146,9 @@ Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, t
 8. Intake timing, CSAT, reopen, and repeat-contact UI: implemented; abandonment uses the 30-minute threshold.
 9. Impact calculator: implemented with deck-calibrated scenario estimates, overlap sensitivity, and sliders.
 10. Frontend page/API decomposition, configurable API base, role queues, decision panel, and calculator: implemented.
-11. Startup seeding, CORS, and deployment configuration: pending.
-12. Full slide-to-screen documentation and end-to-end smoke script: pending.
+11. Startup seeding, CORS, SQLite compatibility migration, and Render/Vercel configuration: implemented.
+12. Five-minute demo, PowerShell/bash smoke instructions, slide-to-screen/API map, and role/arm end-to-end smoke script: implemented.
 
 ## Limitations
 
-All generated ticket text, users, and outcomes are synthetic. Every analyst/admin screen displays: **Synthetic data - no real accuracy or effect is claimed**. The calibrated classifier is evaluated on a stratified hold-out split of this synthetic generator; the resulting accuracy is a property of that generated language, not real-world accuracy. Tickets do not notify a company support desk or connect to its identity systems. Approving a request does not grant access; any later provisioning would require a separate authorized human/team process. The impact calculator is a deck-calibrated planning model, not an observed outcome; production deployment hardening is not implemented. Open tickets are flagged against the closed synthetic baseline's P75/P90 duration thresholds; admins can override either threshold. Use synthetic examples only and never enter live employee data.
+All generated ticket text, users, and outcomes are synthetic. Every analyst/admin screen displays: **Synthetic data - no real accuracy or effect is claimed**. The calibrated classifier is evaluated on a stratified hold-out split of this synthetic generator; the resulting accuracy is a property of that generated language, not real-world accuracy. Tickets do not notify a company support desk or connect to its identity systems. Approving a request does not grant access; any later provisioning would require a separate authorized human/team process. The impact calculator is a deck-calibrated planning model, not an observed outcome. Hosted SQLite is ephemeral; choose managed PostgreSQL for persistence. Open tickets are flagged against the closed synthetic baseline's P75/P90 duration thresholds; admins can override either threshold. Use synthetic examples only and never enter live employee data.
