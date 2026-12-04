@@ -6,8 +6,9 @@ from typing import Any
 import joblib
 from sqlalchemy.orm import Session
 
+from app.ml.synthetic_text import generate_labeled_examples
 from app.ml.text import build_routing_text, mask_sensitive_text
-from app.ml.train import MODEL_PATH, MODEL_VERSION, train_classifier as _train_classifier
+from app.ml.train import MODEL_PATH, MODEL_VERSION, train_classifier as _train_classifier, train_model
 
 
 def train_classifier(db: Session) -> int:
@@ -28,6 +29,22 @@ def load_classifier() -> dict[str, Any] | None:
     return joblib.load(MODEL_PATH)
 
 
+def train_synthetic_classifier() -> int:
+    """Train a hold-out-calibrated classifier when no baseline rows are available."""
+
+    examples = []
+    for category, team, title, need, affected, description in generate_labeled_examples(3500):
+        examples.append(
+            (
+                build_routing_text(category, title, need, affected, None, description),
+                team,
+            )
+        )
+    train_model(examples)
+    load_classifier.cache_clear()
+    return len(examples)
+
+
 def predict_team(text: str) -> tuple[str, float, str] | None:
     """Return predicted team, calibrated maximum probability, and version."""
 
@@ -40,4 +57,13 @@ def predict_team(text: str) -> tuple[str, float, str] | None:
     return str(model.classes_[best_index]), float(probabilities[best_index]), str(artifact["version"])
 
 
-__all__ = ["MODEL_PATH", "MODEL_VERSION", "build_routing_text", "load_classifier", "mask_sensitive_text", "predict_team", "train_classifier"]
+__all__ = [
+    "MODEL_PATH",
+    "MODEL_VERSION",
+    "build_routing_text",
+    "load_classifier",
+    "mask_sensitive_text",
+    "predict_team",
+    "train_classifier",
+    "train_synthetic_classifier",
+]

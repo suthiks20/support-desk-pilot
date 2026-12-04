@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./support_desk.db"
     jwt_secret: SecretStr
     demo_password: SecretStr | None = None
+    auto_seed: bool = False
+    cors_origins: str = ""
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60
     legacy_other_team: Literal[

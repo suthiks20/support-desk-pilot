@@ -5,10 +5,11 @@ import json
 from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import Base, SessionLocal, engine, get_db
+from app.database import Base, SessionLocal, engine, get_db, upgrade_sqlite_schema
 from app.dependencies import get_current_user, require_roles
 from app.experiment import stable_arm
 from app.models import ApprovalRequest, RoutingDecision, Ticket, User
@@ -37,19 +38,39 @@ STATUS_MESSAGES = {
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Create the initial schema for the pilot's SQLite deployment."""
+    """Create schema, optionally seed a demo, and ensure the classifier is available."""
 
     Base.metadata.create_all(bind=engine)
-    from app.classifier import MODEL_VERSION, load_classifier, train_classifier
+    upgrade_sqlite_schema(engine)
+    settings = get_settings()
+    if settings.auto_seed:
+        if settings.demo_password is None:
+            raise RuntimeError("SUPPORT_DESK_DEMO_PASSWORD is required when SUPPORT_DESK_AUTO_SEED=true")
+        from app.seed.baseline import seed_if_empty
+
+        with SessionLocal() as db:
+            seed_if_empty(db, settings.demo_password.get_secret_value())
+
+    from app.classifier import MODEL_VERSION, load_classifier, train_classifier, train_synthetic_classifier
 
     artifact = load_classifier()
     if artifact is None or artifact.get("version") != MODEL_VERSION:
         with SessionLocal() as db:
-            train_classifier(db)
+            trained_count = train_classifier(db)
+        if not trained_count:
+            train_synthetic_classifier()
     yield
 
 
 app = FastAPI(title="Support Desk Pilot", version="0.1.0", lifespan=lifespan)
+cors_origins = [origin.strip() for origin in get_settings().cors_origins.split(",") if origin.strip()]
+if cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 app.include_router(staff_routes.router)
 app.include_router(resolver_routes.router)
 app.include_router(approval_routes.router)
@@ -99,10 +120,14 @@ def serialize_ticket(ticket: Ticket) -> TicketResponse:
 
 
 @app.get("/health")
-def health_check() -> dict[str, str]:
-    """Expose a public liveness check."""
+def health_check(db: Session = Depends(get_db)) -> dict[str, str | bool]:
+    """Expose liveness, synthetic-data status, and whether baseline rows exist."""
 
-    return {"status": "ok", "data": "synthetic"}
+    seeded = db.query(Ticket).filter(
+        Ticket.synthetic.is_(True),
+        Ticket.scenario == "baseline",
+    ).first() is not None
+    return {"status": "ok", "data": "synthetic", "seeded": seeded}
 
 
 @app.post("/auth/login", response_model=TokenResponse)
