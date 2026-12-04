@@ -8,36 +8,11 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
 from app.experiment import stable_arm
+from app.ml.synthetic_text import TEAMS, generate_synthetic_request
 from app.models import Ticket, User
 from app.security import hash_password
 
-TEAMS = (
-    "Network Access",
-    "Identity and Access",
-    "Endpoint Support",
-    "Software Packaging",
-    "Security Operations",
-    "HR Systems",
-    "Finance Apps",
-)
 ROLES = ("employee", "triage_agent", "approver", "resolver", "analyst", "admin")
-NEEDS = (
-    "connect to the company VPN",
-    "restore access to a work application",
-    "set up a replacement laptop",
-    "install an approved software package",
-    "check an account security alert",
-    "fix an HR portal issue",
-    "resolve a finance app error",
-)
-IMPACTS = (
-    "I cannot reach the internal site",
-    "the issue affects only my account",
-    "several people on my team are affected",
-    "it started after this morning's update",
-    "the request is unclear and I may have picked the wrong category",
-)
-VARIATIONS = ("please advise", "this is time-sensitive", "I can still do other work", "it happens intermittently")
 
 
 def populate_database(db: Session, demo_password: str, ticket_count: int = 3000) -> None:
@@ -89,8 +64,8 @@ def populate_database(db: Session, demo_password: str, ticket_count: int = 3000)
     now = datetime.now(timezone.utc)
     tickets: list[Ticket] = []
     for index in range(ticket_count):
-        team_index = index % len(TEAMS)
-        team = TEAMS[team_index]
+        category, team, title, need, impact, description = generate_synthetic_request(randomizer)
+        team_index = TEAMS.index(team)
         first_team_index = (team_index + (1 if index % 9 == 0 else 0)) % len(TEAMS)
         created_at = now - timedelta(
             days=randomizer.randint(0, 89),
@@ -100,14 +75,11 @@ def populate_database(db: Session, demo_password: str, ticket_count: int = 3000)
         resolution_hours = round(randomizer.uniform(0.4, 45.0), 2)
         closed_at = created_at + timedelta(hours=resolution_hours)
         employee = employees[index % len(employees)]
-        need = NEEDS[team_index]
-        impact = randomizer.choice(IMPACTS)
-        description = f"I need to {need}. {impact}. {randomizer.choice(VARIATIONS)}."
         tickets.append(
             Ticket(
                 employee_user_id=employee.id,
-                category="VPN access" if team_index == 0 else "Other / unclear",
-                title=f"{need.capitalize()} - synthetic request {index + 1:04d}",
+                category=category,
+                title=f"{title} - synthetic request {index + 1:04d}",
                 description=description,
                 need_answer=need,
                 affected_answer=impact,
@@ -117,6 +89,7 @@ def populate_database(db: Session, demo_password: str, ticket_count: int = 3000)
                 resolving_team=team,
                 first_resolver_team=TEAMS[first_team_index],
                 closing_team=team,
+                fixed_by_team=team,
                 resolution_code="synthetic_resolved",
                 created_at=created_at,
                 updated_at=closed_at,

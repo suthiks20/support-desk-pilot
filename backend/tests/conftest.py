@@ -3,6 +3,7 @@
 import os
 
 os.environ.setdefault("SUPPORT_DESK_JWT_SECRET", "test-only-secret-that-is-not-for-deployment")
+os.environ["SUPPORT_DESK_DATABASE_URL"] = "sqlite://"
 
 import pytest
 from fastapi.testclient import TestClient

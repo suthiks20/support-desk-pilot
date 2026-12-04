@@ -151,6 +151,7 @@ class RoutingThresholdResponse(BaseModel):
 
     high_threshold: float
     medium_threshold: float
+    shadow_mode: bool = True
 
 
 class RoutingThresholdUpdate(BaseModel):
@@ -158,6 +159,7 @@ class RoutingThresholdUpdate(BaseModel):
 
     high_threshold: float = Field(ge=0.75, le=1.0)
     medium_threshold: float = Field(ge=0.5, le=0.9)
+    shadow_mode: bool | None = None
 
     @model_validator(mode="after")
     def validate_order(self) -> Self:

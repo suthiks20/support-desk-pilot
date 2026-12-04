@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import AuditLog, RoutingSettings, User
-from app.routing import get_confidence_thresholds
+from app.routing import get_confidence_thresholds, get_shadow_mode
 from app.schemas import AuditEventResponse, RoutingThresholdResponse, RoutingThresholdUpdate
 
 router = APIRouter(prefix="/admin", tags=["administration"])
@@ -49,7 +49,7 @@ def read_thresholds(
     """Read the confidence gates used on newly created treatment tickets."""
 
     high, medium = get_confidence_thresholds(db)
-    return RoutingThresholdResponse(high_threshold=high, medium_threshold=medium)
+    return RoutingThresholdResponse(high_threshold=high, medium_threshold=medium, shadow_mode=get_shadow_mode(db))
 
 
 @router.put("/thresholds", response_model=RoutingThresholdResponse)
@@ -66,6 +66,8 @@ def update_thresholds(
         db.add(settings)
     settings.high_threshold = payload.high_threshold
     settings.medium_threshold = payload.medium_threshold
+    if payload.shadow_mode is not None:
+        settings.shadow_mode = payload.shadow_mode
     settings.updated_by_user_id = user.id
     settings.updated_at = datetime.now(timezone.utc)
     db.add(
@@ -81,4 +83,5 @@ def update_thresholds(
     return RoutingThresholdResponse(
         high_threshold=settings.high_threshold,
         medium_threshold=settings.medium_threshold,
+        shadow_mode=settings.shadow_mode,
     )

@@ -4,16 +4,53 @@ import math
 from datetime import datetime, timezone
 from statistics import mean, median
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import RoutingDecision, Ticket, User
+from app.classifier import load_classifier
 from app.schemas import AnalystSummary, ArmMetrics
 from app.services.assignment import misroute_status
 
 router = APIRouter(prefix="/analytics", tags=["analyst reporting"])
+
+
+@router.get("/shadow-report")
+def shadow_report(
+    _: User = Depends(require_roles("analyst", "admin")),
+) -> dict:
+    """Return hold-out precision and coverage by band, labeled as synthetic."""
+
+    artifact = load_classifier()
+    if artifact is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Synthetic model has not been trained")
+    metrics = artifact["metrics"]
+    bands = metrics["confidence_bands"]
+    required_precision = {"high": 0.90, "medium": 0.75}
+    report_bands = {}
+    for band in ("high", "medium", "low"):
+        band_metrics = bands[band]
+        minimum = required_precision.get(band)
+        precision = band_metrics["precision"] if band_metrics["count"] else None
+        report_bands[band] = {
+            "share": band_metrics["share"],
+            "holdout_precision": precision,
+            "minimum_precision": minimum,
+            "passes": bool(precision is not None and minimum is not None and precision >= minimum)
+            if minimum is not None
+            else None,
+        }
+    return {
+        "synthetic": True,
+        "label": "Shadow-mode estimate on synthetic data",
+        "model_version": metrics["model_version"],
+        "holdout_size": metrics["holdout_size"],
+        "overall_accuracy": metrics["overall_accuracy"],
+        "bands": report_bands,
+        "reliability": metrics["reliability"],
+    }
 
 
 def _hours(ticket: Ticket) -> float | None:

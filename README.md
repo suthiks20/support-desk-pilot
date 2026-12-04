@@ -67,20 +67,26 @@ For API exploration, open `http://127.0.0.1:8000/docs`. `POST /auth/login` retur
 - `triage_agent`: review low-confidence/sensitive tickets, record first touch, and assign a resolving team.
 - `resolver`: work the assigned team queue, re-route medium-confidence tickets, hand off wrong-team tickets with a reason, and close tickets with a resolution code. The team that closes is stored as `fixed_by_team` ground truth.
 - `approver`: approve or reject pending privileged/ambiguous requests. Treatment requests open approval at ticket creation; control requests open only after a resolver accepts the ticket. Approval is only a human decision; the app has no access-provisioning operation.
-- `analyst`: compare synthetic treatment/control counts, resolution time, misroute rate, and routing/override shares.
-- `admin`: view the analyst summary and audit events, and change confidence gates for new tickets.
+- `analyst`: compare synthetic treatment/control counts, resolution time, misroute rate, routing/override shares, and the calibrated model hold-out shadow report.
+- `admin`: view the analyst summary, hold-out report, and audit events; change confidence gates and toggle shadow mode for new treatment tickets. Shadow mode defaults on: model suggestions are recorded but sent to human triage; explicit rules still route normally.
 
 Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`. All protected routes require a JWT and enforce roles server-side. Control maps `VPN access` to `Network Access` and `Other / unclear` to `SUPPORT_DESK_LEGACY_OTHER_TEAM` (default `Endpoint Support`). Assignment history records each team transition; triage itself is not counted as a resolver team.
 
 ## Milestones
 
-1. Project skeleton, JWT auth, database models, and synthetic seed: implemented.
-2. Employee ticket creation, stable experiment assignment, category-only control routing, assignment history, resolver hand-offs, and history-based misroute/TTFCA helpers: implemented.
-3. Arm-specific human approval lane and privileged-action safety tests: implemented.
-4. Resolver and triage queues, first-touch alerts, and team routing: implemented; configurable stuck-ticket escalation remains pending.
-5. Basic analyst treatment/control summary: implemented; full time-bucket and shadow-prediction breakdown remains pending.
-6. Threshold/audit workflow: implemented; impact calculator, Docker, and deployment hardening remain pending.
+1. Schema and assignment/intake events: implemented.
+2. Category-only control routing and resolver hand-offs: implemented.
+3. Arm-specific human approvals: implemented.
+4. Shared masked text, deterministic noisy examples, calibrated stratified hold-out, shadow report, and shadow-mode toggle: implemented.
+5. Baseline seed matching the deck with arm balance and time buckets: pending.
+6. Full analytics, cluster-bootstrap statistics, and go/stop rules: pending.
+7. P75/P90 stuck-ticket flags and escalation: pending.
+8. Intake timing, CSAT, reopen, and repeat-contact UI: pending.
+9. Impact calculator: pending.
+10. Frontend page/API decomposition and decision/calculator views: partial; role workspaces are working.
+11. Startup seeding, CORS, and deployment configuration: pending.
+12. Full slide-to-screen documentation and end-to-end smoke script: pending.
 
 ## Limitations
 
-All generated ticket text, users, and outcomes are synthetic. No real accuracy or production impact is claimed; model results are **shadow-mode estimates on synthetic data**. Tickets do not notify a company support desk or connect to its identity systems. Approving a request does not grant access; any later provisioning would require a separate authorized human/team process. Full stuck-ticket escalation, time-bucket analysis, the impact calculator, Docker, and production deployment hardening are not implemented. Use synthetic examples only and never enter live employee data.
+All generated ticket text, users, and outcomes are synthetic. Every analyst/admin screen displays: **Synthetic data - no real accuracy or effect is claimed**. The calibrated classifier is evaluated on a stratified hold-out split of this synthetic generator; the resulting accuracy is a property of that generated language, not real-world accuracy. Tickets do not notify a company support desk or connect to its identity systems. Approving a request does not grant access; any later provisioning would require a separate authorized human/team process. Full stuck-ticket escalation, time-bucket analysis, the impact calculator, Docker, and production deployment hardening are not implemented. Use synthetic examples only and never enter live employee data.

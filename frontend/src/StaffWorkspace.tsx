@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, RefreshCw, ShieldCheck, X } from "lucide-react";
-import AnalystAdminPanel, { type AuditEvent, type Summary, type Thresholds } from "./AnalystAdminPanel";
+import AnalystAdminPanel, { type AuditEvent, type ShadowReport, type Summary, type Thresholds } from "./AnalystAdminPanel";
 
 type StaffSession = {
   access_token: string;
@@ -61,6 +61,7 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
   const [tickets, setTickets] = useState<StaffTicket[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [shadowReport, setShadowReport] = useState<ShadowReport | null>(null);
   const [thresholds, setThresholds] = useState<Thresholds | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [destinations, setDestinations] = useState<Record<number, string>>({});
@@ -87,18 +88,26 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
           const data = await apiRequest<Approval[]>(session, "/approvals");
           if (active) setApprovals(data);
         } else if (role === "analyst") {
-          const data = await apiRequest<Summary>(session, "/analytics/summary");
-          if (active) setSummary(data);
+          const [data, report] = await Promise.all([
+            apiRequest<Summary>(session, "/analytics/summary"),
+            apiRequest<ShadowReport>(session, "/analytics/shadow-report"),
+          ]);
+          if (active) {
+            setSummary(data);
+            setShadowReport(report);
+          }
         } else if (role === "admin") {
-          const [metrics, settings, events] = await Promise.all([
+          const [metrics, settings, events, report] = await Promise.all([
             apiRequest<Summary>(session, "/analytics/summary"),
             apiRequest<Thresholds>(session, "/admin/thresholds"),
             apiRequest<AuditEvent[]>(session, "/admin/audit"),
+            apiRequest<ShadowReport>(session, "/analytics/shadow-report"),
           ]);
           if (active) {
             setSummary(metrics);
             setThresholds(settings);
             setAuditEvents(events);
+            setShadowReport(report);
           }
         }
       } catch (reason) {
@@ -282,6 +291,7 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
         <AnalystAdminPanel
           role={role}
           summary={summary}
+          shadowReport={shadowReport}
           thresholds={thresholds}
           auditEvents={auditEvents}
           busy={busy}

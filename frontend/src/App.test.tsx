@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import AnalystAdminPanel from "./AnalystAdminPanel";
 
 describe("employee ticket portal", () => {
   afterEach(() => {
@@ -111,5 +112,49 @@ describe("employee ticket portal", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Sign-in failed"));
+  });
+
+  it("labels the analyst report synthetic and shows confidence gate results", () => {
+    render(<AnalystAdminPanel
+      role="analyst"
+      summary={null}
+      shadowReport={{
+        label: "Shadow-mode estimate on synthetic data",
+        holdout_size: 720,
+        overall_accuracy: 0.70,
+        bands: {
+          high: { share: 0.05, holdout_precision: 0.92, minimum_precision: 0.9, passes: true },
+          medium: { share: 0.3, holdout_precision: 0.8, minimum_precision: 0.75, passes: true },
+          low: { share: 0.65, holdout_precision: 0.55, minimum_precision: null, passes: null },
+        },
+      }}
+      thresholds={null}
+      auditEvents={[]}
+      busy={false}
+      onThresholdChange={() => {}}
+      onSaveThresholds={() => {}}
+    />);
+    expect(screen.getByText("Synthetic data - no real accuracy or effect is claimed")).toBeInTheDocument();
+    expect(screen.getByText("Pass · target 90%")).toBeInTheDocument();
+    expect(screen.getAllByText("Pass · target 75%")).toHaveLength(1);
+  });
+
+  it("lets the admin change shadow mode", () => {
+    const onThresholdChange = vi.fn();
+    const onSaveThresholds = vi.fn();
+    render(<AnalystAdminPanel
+      role="admin"
+      summary={null}
+      shadowReport={null}
+      thresholds={{ high_threshold: 0.9, medium_threshold: 0.75, shadow_mode: true }}
+      auditEvents={[]}
+      busy={false}
+      onThresholdChange={onThresholdChange}
+      onSaveThresholds={onSaveThresholds}
+    />);
+    fireEvent.click(screen.getByLabelText("Shadow mode (model suggestions go to human triage)"));
+    expect(onThresholdChange).toHaveBeenCalledWith({ high_threshold: 0.9, medium_threshold: 0.75, shadow_mode: false });
+    fireEvent.click(screen.getByRole("button", { name: "Save thresholds" }));
+    expect(onSaveThresholds).toHaveBeenCalledOnce();
   });
 });

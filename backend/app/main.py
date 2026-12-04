@@ -11,9 +11,9 @@ from app.config import get_settings
 from app.database import Base, SessionLocal, engine, get_db
 from app.dependencies import get_current_user, require_roles
 from app.experiment import stable_arm
-from app.classifier import mask_sensitive_text
 from app.models import ApprovalRequest, RoutingDecision, Ticket, User
-from app.routing import get_confidence_thresholds, route_ticket
+from app.ml.text import build_routing_text
+from app.routing import get_confidence_thresholds, get_shadow_mode, route_ticket
 from app.routes import admin as admin_routes
 from app.routes import analytics as analytics_routes
 from app.routes import approvals as approval_routes
@@ -37,9 +37,10 @@ async def lifespan(_: FastAPI):
     """Create the initial schema for the pilot's SQLite deployment."""
 
     Base.metadata.create_all(bind=engine)
-    from app.classifier import MODEL_PATH, train_classifier
+    from app.classifier import MODEL_VERSION, load_classifier, train_classifier
 
-    if not MODEL_PATH.exists():
+    artifact = load_classifier()
+    if artifact is None or artifact.get("version") != MODEL_VERSION:
         with SessionLocal() as db:
             train_classifier(db)
     yield
@@ -152,19 +153,14 @@ def create_ticket(
     db.add(ticket)
     db.flush()
 
-    raw_routing_text = " ".join(
-        value
-        for value in (
-            payload.category,
-            payload.title,
-            payload.need_answer if arm == "treatment" else None,
-            payload.affected_answer if arm == "treatment" else None,
-            payload.blocked_answer if arm == "treatment" else None,
-            payload.description,
-        )
-        if value
+    routing_text = build_routing_text(
+        payload.category,
+        payload.title,
+        payload.need_answer if arm == "treatment" else None,
+        payload.affected_answer if arm == "treatment" else None,
+        payload.blocked_answer if arm == "treatment" else None,
+        payload.description,
     )
-    routing_text = mask_sensitive_text(raw_routing_text)
     high_threshold, medium_threshold = get_confidence_thresholds(db)
     settings = get_settings()
     route = route_ticket(
@@ -174,6 +170,7 @@ def create_ticket(
         high_threshold,
         medium_threshold,
         settings.legacy_other_team,
+        get_shadow_mode(db),
     )
     is_triage = route.confidence_band == "low"
     ticket.resolving_team = None if is_triage else route.assigned_team

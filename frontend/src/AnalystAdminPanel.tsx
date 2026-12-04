@@ -18,8 +18,10 @@ export type Summary = {
   by_arm: Record<string, ArmMetrics>;
 };
 
-export type Thresholds = { high_threshold: number; medium_threshold: number };
+export type Thresholds = { high_threshold: number; medium_threshold: number; shadow_mode: boolean };
 export type AuditEvent = { id: number; actor_username: string | null; event_type: string; entity_type: string; entity_id: string; created_at: string };
+export type ShadowBand = { share: number; holdout_precision: number | null; minimum_precision: number | null; passes: boolean | null };
+export type ShadowReport = { label: string; holdout_size: number; overall_accuracy: number; bands: Record<string, ShadowBand> };
 
 function formatRate(rate: number | null) {
   return rate === null ? "No closed tickets" : `${(rate * 100).toFixed(1)}%`;
@@ -28,6 +30,7 @@ function formatRate(rate: number | null) {
 export default function AnalystAdminPanel({
   role,
   summary,
+  shadowReport,
   thresholds,
   auditEvents,
   busy,
@@ -36,6 +39,7 @@ export default function AnalystAdminPanel({
 }: {
   role: "analyst" | "admin";
   summary: Summary | null;
+  shadowReport: ShadowReport | null;
   thresholds: Thresholds | null;
   auditEvents: AuditEvent[];
   busy: boolean;
@@ -44,6 +48,7 @@ export default function AnalystAdminPanel({
 }) {
   return (
     <div>
+      <p className="mb-4 rounded-lg border border-[#d6ded7] bg-[#f3f5f2] px-3 py-2 text-sm font-medium text-[#38443b]">Synthetic data - no real accuracy or effect is claimed</p>
       {summary && <>
         <p className="mb-4 rounded-lg bg-[#edf3ee] px-3 py-2 text-xs font-medium text-[#245640]">{summary.label} · {summary.total_tickets.toLocaleString()} synthetic tickets</p>
         <div className="mb-5 grid grid-cols-2 gap-3">
@@ -57,6 +62,17 @@ export default function AnalystAdminPanel({
           </table>
         </div>
       </>}
+      {shadowReport && <div className="mt-6 border-t border-[#edf0ec] pt-5">
+        <h3 className="font-semibold">Classifier shadow report</h3>
+        <p className="mt-1 text-xs text-[#778078]">{shadowReport.label} · hold-out n={shadowReport.holdout_size} · accuracy {(shadowReport.overall_accuracy * 100).toFixed(1)}%</p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+          {Object.entries(shadowReport.bands).map(([band, result]) => <div key={band} className="rounded-lg border border-[#dce3dc] p-3">
+            <p className="text-sm font-semibold capitalize">{band}</p>
+            <p className="mt-1 text-xs text-[#647168]">Share {(result.share * 100).toFixed(1)}% · precision {result.holdout_precision === null ? "not measurable" : `${(result.holdout_precision * 100).toFixed(1)}%`}</p>
+            {result.minimum_precision !== null && <p className={`mt-2 text-xs font-medium ${result.passes ? "text-[#34714f]" : "text-[#a33f35]"}`}>{result.passes ? "Pass" : "Fail"} · target {(result.minimum_precision * 100).toFixed(0)}%</p>}
+          </div>)}
+        </div>
+      </div>}
       {role === "admin" && thresholds && <div className="mt-7 border-t border-[#edf0ec] pt-5">
         <h3 className="font-semibold">Routing confidence gates</h3>
         <p className="mt-1 text-xs text-[#778078]">Applies to new treatment tickets. Existing tickets are unchanged.</p>
@@ -68,6 +84,10 @@ export default function AnalystAdminPanel({
             <input aria-label="Medium confidence threshold" type="number" min="0.5" max="0.9" step="0.01" value={thresholds.medium_threshold} onChange={(event) => onThresholdChange({ ...thresholds, medium_threshold: Number(event.target.value) })} className="mt-1.5 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
           </label>
         </div>
+        <label className="mt-4 flex items-center gap-3 text-sm font-medium">
+          <input type="checkbox" checked={thresholds.shadow_mode} onChange={(event) => onThresholdChange({ ...thresholds, shadow_mode: event.target.checked })} className="size-4 accent-[#174c3d]" />
+          Shadow mode (model suggestions go to human triage)
+        </label>
         {thresholds.medium_threshold >= thresholds.high_threshold && <p className="mt-2 flex items-center gap-2 text-sm text-[#a33f35]"><CircleAlert size={16} />High must be greater than medium.</p>}
         <button disabled={busy || thresholds.medium_threshold >= thresholds.high_threshold} onClick={onSaveThresholds} className="mt-4 h-10 rounded-md bg-[#174c3d] px-4 text-sm font-medium text-white disabled:opacity-50">Save thresholds</button>
       </div>}
@@ -81,7 +101,7 @@ export default function AnalystAdminPanel({
           </li>)}
         </ul>
       </div>}
-      <p className="mt-4 text-xs leading-5 text-[#818a83]">This is a shadow-mode estimate on synthetic data, not a real accuracy or production-performance claim.</p>
+      <p className="mt-4 text-xs leading-5 text-[#818a83]">{shadowReport?.label ?? "Shadow-mode estimate on synthetic data"}; seeded data is not evidence of a treatment effect.</p>
     </div>
   );
 }

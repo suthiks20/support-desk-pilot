@@ -351,13 +351,16 @@ def test_analyst_and_admin_views_are_protected_and_threshold_changes_audited(cli
     assert report.json()["total_tickets"] == 1
     assert client.get("/admin/thresholds", headers=analyst_headers).status_code == 403
 
+    defaults = client.get("/admin/thresholds", headers=admin_headers)
+    assert defaults.status_code == 200
+    assert defaults.json()["shadow_mode"] is True
     updated = client.put(
         "/admin/thresholds",
-        json={"high_threshold": 0.92, "medium_threshold": 0.78},
+        json={"high_threshold": 0.92, "medium_threshold": 0.78, "shadow_mode": False},
         headers=admin_headers,
     )
     assert updated.status_code == 200
-    assert updated.json() == {"high_threshold": 0.92, "medium_threshold": 0.78}
+    assert updated.json() == {"high_threshold": 0.92, "medium_threshold": 0.78, "shadow_mode": False}
     invalid = client.put(
         "/admin/thresholds",
         json={"high_threshold": 0.76, "medium_threshold": 0.80},
@@ -365,3 +368,39 @@ def test_analyst_and_admin_views_are_protected_and_threshold_changes_audited(cli
     )
     assert invalid.status_code == 422
     assert db_session.query(AuditLog).filter_by(event_type="routing_thresholds_changed").count() == 1
+
+
+def test_shadow_report_is_labeled_and_checks_required_band_precision(client, db_session, monkeypatch):
+    """The hold-out report is analyst/admin-only and reports precision gate results."""
+
+    from app.routes import analytics as analytics_routes
+
+    analyst = create_user(db_session, "shadow_analyst", "analyst")
+    employee = create_user(db_session, "shadow_employee", "employee")
+    monkeypatch.setattr(
+        analytics_routes,
+        "load_classifier",
+        lambda: {
+            "version": "test-model",
+            "metrics": {
+                "model_version": "test-model",
+                "holdout_size": 30,
+                "overall_accuracy": 0.70,
+                "confidence_bands": {
+                    "high": {"count": 0, "share": 0.0, "precision": 0.0, "coverage": 0.0},
+                    "medium": {"count": 15, "share": 0.5, "precision": 0.80, "coverage": 0.5},
+                    "low": {"count": 15, "share": 0.5, "precision": 0.60, "coverage": 0.5},
+                },
+                "reliability": [],
+            },
+        },
+    )
+    analyst_headers = login_headers(client, analyst.username)
+    employee_headers = login_headers(client, employee.username)
+    assert client.get("/analytics/shadow-report", headers=employee_headers).status_code == 403
+    report = client.get("/analytics/shadow-report", headers=analyst_headers)
+    assert report.status_code == 200
+    body = report.json()
+    assert body["label"] == "Shadow-mode estimate on synthetic data"
+    assert body["bands"]["high"]["passes"] is False
+    assert body["bands"]["medium"]["passes"] is True

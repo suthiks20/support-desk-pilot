@@ -4,11 +4,10 @@ import re
 from dataclasses import dataclass
 
 from app.classifier import predict_team
+from app.constants import HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
 from app.models import RoutingSettings
 from sqlalchemy.orm import Session
 
-HIGH_CONFIDENCE = 0.90
-MEDIUM_CONFIDENCE = 0.75
 HUMAN_TRIAGE = "Human Triage"
 SENSITIVE_TERMS = re.compile(
     r"\b(?:hr|human resources|harassment|payroll|security incident|phishing|malware|breach|grant access|admin change)\b",
@@ -46,6 +45,13 @@ def get_confidence_thresholds(db: Session) -> tuple[float, float]:
     return settings.high_threshold, settings.medium_threshold
 
 
+def get_shadow_mode(db: Session) -> bool:
+    """Return whether model suggestions should remain in human shadow review."""
+
+    settings = db.get(RoutingSettings, 1)
+    return settings.shadow_mode if settings is not None else True
+
+
 def classify_action_type(text: str) -> str:
     """Conservatively classify privileged intent; ambiguous action stays unknown."""
 
@@ -65,6 +71,7 @@ def route_ticket(
     high_threshold: float = HIGH_CONFIDENCE,
     medium_threshold: float = MEDIUM_CONFIDENCE,
     legacy_other_team: str = "Endpoint Support",
+    shadow_mode: bool = True,
 ) -> RouteResult:
     """Apply category-only routing for control, then rules and confidence gates for treatment."""
 
@@ -83,6 +90,8 @@ def route_ticket(
         return RouteResult(HUMAN_TRIAGE, HUMAN_TRIAGE, None, "low", "model_unavailable", None)
 
     suggested_team, confidence, model_version = prediction
+    if shadow_mode:
+        return RouteResult(HUMAN_TRIAGE, suggested_team, confidence, "low", "shadow_mode_triage", model_version)
     if confidence >= high_threshold:
         return RouteResult(suggested_team, suggested_team, confidence, "high", "auto_route", model_version)
     if confidence >= medium_threshold:
