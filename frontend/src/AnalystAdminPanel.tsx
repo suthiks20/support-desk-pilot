@@ -34,10 +34,18 @@ export type Summary = {
   total_tickets: number;
   open_triage: number;
   triage_age_minutes: number;
+  stuck_flagged: number;
+  stuck_escalated: number;
   by_arm: Record<string, ArmMetrics>;
 };
 
 export type Thresholds = { high_threshold: number; medium_threshold: number; shadow_mode: boolean };
+export type StuckThresholds = {
+  p75_hours: number;
+  p90_hours: number;
+  p75_override_hours: number | null;
+  p90_override_hours: number | null;
+};
 export type AuditEvent = { id: number; actor_username: string | null; event_type: string; entity_type: string; entity_id: string; created_at: string };
 export type ShadowBand = { share: number; holdout_precision: number | null; minimum_precision: number | null; passes: boolean | null };
 export type ShadowReport = { label: string; holdout_size: number; overall_accuracy: number; bands: Record<string, ShadowBand> };
@@ -62,6 +70,9 @@ export default function AnalystAdminPanel({
   busy,
   onThresholdChange,
   onSaveThresholds,
+  stuckThresholds,
+  onStuckThresholdChange,
+  onSaveStuckThresholds,
   decision,
 }: {
   role: "analyst" | "admin";
@@ -72,6 +83,9 @@ export default function AnalystAdminPanel({
   busy: boolean;
   onThresholdChange: (value: Thresholds) => void;
   onSaveThresholds: () => void;
+  stuckThresholds: StuckThresholds | null;
+  onStuckThresholdChange: (value: StuckThresholds) => void;
+  onSaveStuckThresholds: () => void;
   decision: Decision | null;
 }) {
   return (
@@ -82,6 +96,8 @@ export default function AnalystAdminPanel({
         <div className="mb-5 grid grid-cols-2 gap-3">
           <div className="rounded-lg border border-[#dce3dc] p-3"><p className="text-xs text-[#778078]">Open triage</p><p className="mt-1 text-2xl font-semibold">{summary.open_triage}</p></div>
           <div className="rounded-lg border border-[#dce3dc] p-3"><p className="text-xs text-[#778078]">Oldest triage age</p><p className="mt-1 text-2xl font-semibold">{summary.triage_age_minutes}m</p></div>
+          <div className="rounded-lg border border-[#dce3dc] p-3"><p className="text-xs text-[#778078]">Stuck flags · above P75</p><p className="mt-1 text-2xl font-semibold">{summary.stuck_flagged}</p></div>
+          <div className="rounded-lg border border-[#dce3dc] p-3"><p className="text-xs text-[#778078]">Escalations · above P90</p><p className="mt-1 text-2xl font-semibold">{summary.stuck_escalated}</p></div>
         </div>
         <div className="overflow-x-auto rounded-lg border border-[#dce3dc]">
           <table className="w-full min-w-[620px] text-left text-sm">
@@ -138,6 +154,19 @@ export default function AnalystAdminPanel({
         </label>
         {thresholds.medium_threshold >= thresholds.high_threshold && <p className="mt-2 flex items-center gap-2 text-sm text-[#a33f35]"><CircleAlert size={16} />High must be greater than medium.</p>}
         <button disabled={busy || thresholds.medium_threshold >= thresholds.high_threshold} onClick={onSaveThresholds} className="mt-4 h-10 rounded-md bg-[#174c3d] px-4 text-sm font-medium text-white disabled:opacity-50">Save thresholds</button>
+      </div>}
+      {role === "admin" && stuckThresholds && <div className="mt-7 border-t border-[#edf0ec] pt-5">
+        <h3 className="font-semibold">Stuck-ticket thresholds</h3>
+        <p className="mt-1 text-xs text-[#778078]">Historical defaults: P75 {stuckThresholds.p75_hours.toFixed(1)}h / P90 {stuckThresholds.p90_hours.toFixed(1)}h. Leave an override blank to use history.</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <label className="text-sm font-medium">P75 override (hours)
+            <input aria-label="P75 stuck threshold override" type="number" min="0.01" max="720" step="0.1" value={stuckThresholds.p75_override_hours ?? ""} onChange={(event) => onStuckThresholdChange({ ...stuckThresholds, p75_override_hours: event.target.value === "" ? null : Number(event.target.value) })} className="mt-1.5 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
+          </label>
+          <label className="text-sm font-medium">P90 override (hours)
+            <input aria-label="P90 stuck threshold override" type="number" min="0.01" max="720" step="0.1" value={stuckThresholds.p90_override_hours ?? ""} onChange={(event) => onStuckThresholdChange({ ...stuckThresholds, p90_override_hours: event.target.value === "" ? null : Number(event.target.value) })} className="mt-1.5 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
+          </label>
+        </div>
+        <button disabled={busy} onClick={onSaveStuckThresholds} className="mt-4 h-10 rounded-md bg-[#174c3d] px-4 text-sm font-medium text-white disabled:opacity-50">Save stuck thresholds</button>
       </div>}
       {role === "admin" && <div className="mt-7 border-t border-[#edf0ec] pt-5">
         <h3 className="font-semibold">Recent audit events</h3>

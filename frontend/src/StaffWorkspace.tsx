@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, RefreshCw, ShieldCheck, X } from "lucide-react";
-import AnalystAdminPanel, { type AuditEvent, type Decision, type ShadowReport, type Summary, type Thresholds } from "./AnalystAdminPanel";
+import AnalystAdminPanel, { type AuditEvent, type Decision, type ShadowReport, type StuckThresholds, type Summary, type Thresholds } from "./AnalystAdminPanel";
 
 type StaffSession = {
   access_token: string;
@@ -25,6 +25,10 @@ type StaffTicket = {
   age_minutes: number;
   first_touch_at: string | null;
   first_touch_alert: boolean;
+  stuck_level: "flag" | "escalate" | null;
+  stuck_duration_hours: number | null;
+  stuck_p75_hours: number | null;
+  stuck_p90_hours: number | null;
 };
 
 type Approval = {
@@ -64,6 +68,7 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
   const [decision, setDecision] = useState<Decision | null>(null);
   const [shadowReport, setShadowReport] = useState<ShadowReport | null>(null);
   const [thresholds, setThresholds] = useState<Thresholds | null>(null);
+  const [stuckThresholds, setStuckThresholds] = useState<StuckThresholds | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [destinations, setDestinations] = useState<Record<number, string>>({});
   const [resolutionCodes, setResolutionCodes] = useState<Record<number, string>>({});
@@ -100,9 +105,10 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
             setDecision(pilotDecision);
           }
         } else if (role === "admin") {
-          const [metrics, settings, events, report, pilotDecision] = await Promise.all([
+          const [metrics, settings, stuckSettings, events, report, pilotDecision] = await Promise.all([
             apiRequest<Summary>(session, "/analytics/summary"),
             apiRequest<Thresholds>(session, "/admin/thresholds"),
+            apiRequest<StuckThresholds>(session, "/admin/stuck-thresholds"),
             apiRequest<AuditEvent[]>(session, "/admin/audit"),
             apiRequest<ShadowReport>(session, "/analytics/shadow-report"),
             apiRequest<Decision>(session, "/analytics/decision"),
@@ -110,6 +116,7 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
           if (active) {
             setSummary(metrics);
             setThresholds(settings);
+            setStuckThresholds(stuckSettings);
             setAuditEvents(events);
             setShadowReport(report);
             setDecision(pilotDecision);
@@ -165,6 +172,23 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
     );
   }
 
+  async function saveStuckThresholds() {
+    if (!stuckThresholds) return;
+    await perform(
+      async () => {
+        const saved = await apiRequest<StuckThresholds>(session, "/admin/stuck-thresholds", {
+          method: "PUT",
+          body: JSON.stringify({
+            p75_override_hours: stuckThresholds.p75_override_hours,
+            p90_override_hours: stuckThresholds.p90_override_hours,
+          }),
+        });
+        setStuckThresholds(saved);
+      },
+      "Stuck-ticket thresholds saved and recorded in the audit log.",
+    );
+  }
+
   const title = role === "triage_agent" ? "Triage queue"
     : role === "resolver" ? "Resolver team queue"
       : role === "approver" ? "Approval lane"
@@ -198,6 +222,9 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
                   {ticket.first_touch_alert ? "First-touch overdue" : `${Math.floor(ticket.age_minutes / 60)}h ${ticket.age_minutes % 60}m in queue`}
                 </span>
               </div>
+              {ticket.stuck_level && <p className={`mt-2 text-xs font-semibold ${ticket.stuck_level === "escalate" ? "text-[#a33f35]" : "text-[#8a5b1d]"}`}>
+                {ticket.stuck_level === "escalate" ? "Escalate" : "Stuck"} · {ticket.stuck_duration_hours}h open (P75 {ticket.stuck_p75_hours}h / P90 {ticket.stuck_p90_hours}h)
+              </p>}
               <p className="mt-3 text-sm text-[#647168]">{ticket.description}</p>
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <button disabled={busy || Boolean(ticket.first_touch_at)} onClick={() => void perform(
@@ -227,6 +254,9 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
                 <span className="rounded-full bg-[#edf3ee] px-2 py-1 text-xs font-medium capitalize text-[#245640]">{ticket.status}</span>
               </div>
               <p className="mt-3 text-sm text-[#647168]">{ticket.description}</p>
+              {ticket.stuck_level && <p className={`mt-2 text-xs font-semibold ${ticket.stuck_level === "escalate" ? "text-[#a33f35]" : "text-[#8a5b1d]"}`}>
+                {ticket.stuck_level === "escalate" ? "Escalate" : "Stuck"} · {ticket.stuck_duration_hours}h open (P75 {ticket.stuck_p75_hours}h / P90 {ticket.stuck_p90_hours}h)
+              </p>}
               <p className="mt-2 text-xs text-[#778078]">Team: {ticket.assigned_team ?? "Unassigned"} · Confidence band: {ticket.confidence_band ?? "not available"}{ticket.approval_status ? ` · Approval: ${ticket.approval_status}` : ""}</p>
               {ticket.confidence_band === "medium" && (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -303,6 +333,9 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
           busy={busy}
           onThresholdChange={setThresholds}
           onSaveThresholds={() => void saveThresholds()}
+          stuckThresholds={stuckThresholds}
+          onStuckThresholdChange={setStuckThresholds}
+          onSaveStuckThresholds={() => void saveStuckThresholds()}
         />
       )}
     </section>

@@ -380,6 +380,53 @@ def test_analyst_and_admin_views_are_protected_and_threshold_changes_audited(cli
     assert db_session.query(AuditLog).filter_by(event_type="routing_thresholds_changed").count() == 1
 
 
+def test_stuck_flags_are_in_staff_queues_and_admin_can_configure_them(client, db_session):
+    """Queue views flag stale work and admins can persist valid historical overrides."""
+
+    employee = create_user(db_session, "stuck_queue_employee", "employee")
+    triage_user = create_user(db_session, "stuck_queue_triage", "triage_agent")
+    admin = create_user(db_session, "stuck_queue_admin", "admin")
+    analyst = create_user(db_session, "stuck_queue_analyst", "analyst")
+    resolver = create_user(db_session, "stuck_queue_resolver", "resolver", "Network Access")
+    old_triage = create_ticket(db_session, employee, "triage")
+    old_triage.created_at = datetime.now(timezone.utc) - timedelta(hours=12)
+    old_triage.updated_at = old_triage.created_at
+    old_assigned = create_ticket(db_session, employee, "assigned", "Network Access")
+    old_assigned.created_at = datetime.now(timezone.utc) - timedelta(hours=13)
+    old_assigned.updated_at = old_assigned.created_at
+    settings_response = client.put(
+        "/admin/stuck-thresholds",
+        json={"p75_override_hours": 5, "p90_override_hours": 10},
+        headers=login_headers(client, admin.username),
+    )
+    assert settings_response.status_code == 200
+    assert settings_response.json()["p75_hours"] == 5
+    assert settings_response.json()["p90_hours"] == 10
+
+    queue = client.get("/staff/triage/queue", headers=login_headers(client, triage_user.username))
+    assert queue.status_code == 200
+    assert queue.json()[0]["stuck_level"] == "escalate"
+    assert queue.json()[0]["stuck_duration_hours"] >= 12
+    assert db_session.query(AuditLog).filter_by(event_type="stuck_ticket_escalated", entity_id=str(old_triage.id)).count() == 1
+    client.get("/staff/triage/queue", headers=login_headers(client, triage_user.username))
+    assert db_session.query(AuditLog).filter_by(event_type="stuck_ticket_escalated", entity_id=str(old_triage.id)).count() == 1
+    resolver_queue = client.get("/staff/resolver/queue", headers=login_headers(client, resolver.username))
+    assert resolver_queue.status_code == 200
+    assert resolver_queue.json()[0]["stuck_level"] == "escalate"
+    summary = client.get("/analytics/summary", headers=login_headers(client, analyst.username))
+    assert summary.status_code == 200
+    assert summary.json()["stuck_escalated"] == 2
+
+    invalid = client.put(
+        "/admin/stuck-thresholds",
+        json={"p75_override_hours": 10, "p90_override_hours": 5},
+        headers=login_headers(client, admin.username),
+    )
+    assert invalid.status_code == 422
+    assert client.get("/admin/stuck-thresholds", headers=login_headers(client, triage_user.username)).status_code == 403
+    assert db_session.query(AuditLog).filter_by(event_type="stuck_thresholds_changed").count() == 1
+
+
 def test_shadow_report_is_labeled_and_checks_required_band_precision(client, db_session, monkeypatch):
     """The hold-out report is analyst/admin-only and reports precision gate results."""
 

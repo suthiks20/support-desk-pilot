@@ -3,14 +3,21 @@
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import AuditLog, RoutingSettings, User
 from app.routing import get_confidence_thresholds, get_shadow_mode
-from app.schemas import AuditEventResponse, RoutingThresholdResponse, RoutingThresholdUpdate
+from app.schemas import (
+    AuditEventResponse,
+    RoutingThresholdResponse,
+    RoutingThresholdUpdate,
+    StuckThresholdResponse,
+    StuckThresholdUpdate,
+)
+from app.services.stuck import get_stuck_thresholds, historical_thresholds
 
 router = APIRouter(prefix="/admin", tags=["administration"])
 
@@ -85,3 +92,50 @@ def update_thresholds(
         medium_threshold=settings.medium_threshold,
         shadow_mode=settings.shadow_mode,
     )
+
+
+@router.get("/stuck-thresholds", response_model=StuckThresholdResponse)
+def read_stuck_thresholds(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin")),
+) -> StuckThresholdResponse:
+    """Return historical stuck-ticket thresholds and configured overrides."""
+
+    return get_stuck_thresholds(db)
+
+
+@router.put("/stuck-thresholds", response_model=StuckThresholdResponse)
+def update_stuck_thresholds(
+    payload: StuckThresholdUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("admin")),
+) -> StuckThresholdResponse:
+    """Save valid overrides and audit the configuration change."""
+
+    historical_p75, historical_p90 = historical_thresholds(db)
+    effective_p75 = payload.p75_override_hours if payload.p75_override_hours is not None else historical_p75
+    effective_p90 = payload.p90_override_hours if payload.p90_override_hours is not None else historical_p90
+    if effective_p75 >= effective_p90:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="P90 threshold must be greater than P75 threshold",
+        )
+    settings = db.get(RoutingSettings, 1)
+    if settings is None:
+        settings = RoutingSettings(id=1)
+        db.add(settings)
+    settings.stuck_p75_override_hours = payload.p75_override_hours
+    settings.stuck_p90_override_hours = payload.p90_override_hours
+    settings.updated_by_user_id = user.id
+    settings.updated_at = datetime.now(timezone.utc)
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            event_type="stuck_thresholds_changed",
+            entity_type="routing_settings",
+            entity_id="1",
+            details_json=json.dumps(payload.model_dump()),
+        )
+    )
+    db.commit()
+    return get_stuck_thresholds(db)

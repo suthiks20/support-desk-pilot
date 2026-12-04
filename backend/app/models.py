@@ -170,5 +170,7 @@ class RoutingSettings(Base):
     high_threshold: Mapped[float] = mapped_column(Float, default=0.90)
     medium_threshold: Mapped[float] = mapped_column(Float, default=0.75)
     shadow_mode: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    stuck_p75_override_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stuck_p90_override_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     updated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -90,6 +90,10 @@ class StaffTicketResponse(BaseModel):
     age_minutes: int
     first_touch_at: datetime | None = None
     first_touch_alert: bool = False
+    stuck_level: str | None = None
+    stuck_duration_hours: float | None = None
+    stuck_p75_hours: float | None = None
+    stuck_p90_hours: float | None = None
 
 
 class TriageRouteRequest(BaseModel):
@@ -170,6 +174,31 @@ class RoutingThresholdUpdate(BaseModel):
         return self
 
 
+class StuckThresholdResponse(BaseModel):
+    """Historical thresholds and optional admin overrides for stuck tickets."""
+
+    p75_hours: float
+    p90_hours: float
+    p75_override_hours: float | None
+    p90_override_hours: float | None
+
+
+class StuckThresholdUpdate(BaseModel):
+    """Optional positive overrides; null restores history-derived thresholds."""
+
+    p75_override_hours: float | None = Field(default=None, gt=0, le=720)
+    p90_override_hours: float | None = Field(default=None, gt=0, le=720)
+
+    @model_validator(mode="after")
+    def validate_order(self) -> Self:
+        """Reject explicit overrides unless P90 is greater than P75."""
+
+        if self.p75_override_hours is not None and self.p90_override_hours is not None:
+            if self.p75_override_hours >= self.p90_override_hours:
+                raise ValueError("P90 override must be greater than P75 override")
+        return self
+
+
 class AuditEventResponse(BaseModel):
     """Admin-visible audit event with a safe actor identifier."""
 
@@ -218,6 +247,8 @@ class AnalystSummary(BaseModel):
     total_tickets: int
     open_triage: int
     triage_age_minutes: int
+    stuck_flagged: int = 0
+    stuck_escalated: int = 0
     by_arm: dict[str, ArmMetrics]
 
 

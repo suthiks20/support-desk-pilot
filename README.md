@@ -86,7 +86,7 @@ Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, t
 4. Shared masked text, deterministic noisy examples, calibrated stratified hold-out, shadow report, and shadow-mode toggle: implemented.
 5. 3,500-ticket baseline seed matching the deck with equal treatment/control outcomes, category misroutes, lognormal resolution tails, approval samples, CSAT, reopen and repeat-contact data: implemented.
 6. Five-bucket/per-arm analytics, employee-cluster bootstrap intervals, and go/stop rules: implemented and tested; seeded baseline is not treatment-effect evidence.
-7. P75/P90 stuck-ticket flags and escalation: pending.
+7. P75/P90 stuck-ticket flags, one-time escalation audit, and admin overrides: implemented.
 8. Intake timing, CSAT, reopen, and repeat-contact UI: pending.
 9. Impact calculator: pending.
 10. Frontend page/API decomposition and decision/calculator views: partial; role workspaces are working.
@@ -95,4 +95,4 @@ Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, t
 
 ## Limitations
 
-All generated ticket text, users, and outcomes are synthetic. Every analyst/admin screen displays: **Synthetic data - no real accuracy or effect is claimed**. The calibrated classifier is evaluated on a stratified hold-out split of this synthetic generator; the resulting accuracy is a property of that generated language, not real-world accuracy. Tickets do not notify a company support desk or connect to its identity systems. Approving a request does not grant access; any later provisioning would require a separate authorized human/team process. Full stuck-ticket escalation, time-bucket analysis, the impact calculator, Docker, and production deployment hardening are not implemented. Use synthetic examples only and never enter live employee data.
+All generated ticket text, users, and outcomes are synthetic. Every analyst/admin screen displays: **Synthetic data - no real accuracy or effect is claimed**. The calibrated classifier is evaluated on a stratified hold-out split of this synthetic generator; the resulting accuracy is a property of that generated language, not real-world accuracy. Tickets do not notify a company support desk or connect to its identity systems. Approving a request does not grant access; any later provisioning would require a separate authorized human/team process. The impact calculator and production deployment hardening are not implemented. Open tickets are flagged against the closed synthetic baseline's P75/P90 duration thresholds; admins can override either threshold. Use synthetic examples only and never enter live employee data.

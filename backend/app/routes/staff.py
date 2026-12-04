@@ -12,6 +12,7 @@ from app.models import AuditLog, RoutingDecision, Ticket, User
 from app.routes.common import load_ticket, serialize_staff_ticket
 from app.schemas import StaffTicketResponse, TriageRouteRequest
 from app.services.assignment import record_assignment
+from app.services.stuck import flag_queue_tickets
 
 router = APIRouter(prefix="/staff", tags=["staff workflows"])
 
@@ -40,7 +41,7 @@ def _first_touch_events(db: Session, ticket_ids: list[int]) -> dict[int, datetim
 @router.get("/triage/queue", response_model=list[StaffTicketResponse])
 def triage_queue(
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("triage_agent", "admin")),
+    user: User = Depends(require_roles("triage_agent", "admin")),
 ) -> list[StaffTicketResponse]:
     """List low-confidence tickets with age timers and first-touch alerts."""
 
@@ -53,7 +54,11 @@ def triage_queue(
         .all()
     )
     first_touches = _first_touch_events(db, [ticket.id for ticket in tickets])
-    return [serialize_staff_ticket(ticket, first_touches.get(ticket.id)) for ticket in tickets]
+    stuck_flags = flag_queue_tickets(db, tickets, actor_user_id=user.id)
+    return [
+        serialize_staff_ticket(ticket, first_touches.get(ticket.id)).model_copy(update=stuck_flags[ticket.id])
+        for ticket in tickets
+    ]
 
 
 @router.post("/triage/tickets/{ticket_id}/first-touch", response_model=StaffTicketResponse)
@@ -126,6 +131,3 @@ def route_from_triage(
     db.commit()
     db.refresh(ticket)
     return serialize_staff_ticket(ticket)
-
-
-__all__ = ["router"]

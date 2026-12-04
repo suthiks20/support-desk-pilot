@@ -16,6 +16,7 @@ from app.schemas import AnalystSummary, ArmMetrics, DecisionReport
 from app.services.assignment import misroute_status, ttfca_hours
 from app.services.buckets import compute_time_buckets
 from app.services.stats import bootstrap_treatment_control_difference, evaluate_pilot_decision
+from app.services.stuck import flag_queue_tickets
 
 router = APIRouter(prefix="/analytics", tags=["analyst reporting"])
 
@@ -215,6 +216,8 @@ def _build_summary(db: Session, scenario: str | None = None) -> AnalystSummary:
         for arm in ("treatment", "control")
     }
     open_triage = [ticket for ticket in tickets if ticket.status == "triage"]
+    open_tickets = [ticket for ticket in tickets if ticket.status != "closed"]
+    stuck_flags = flag_queue_tickets(db, open_tickets)
     now = datetime.now(timezone.utc)
     triage_ages = [
         max(0, int((now - (ticket.created_at.replace(tzinfo=timezone.utc) if ticket.created_at.tzinfo is None else ticket.created_at)).total_seconds() // 60))
@@ -224,6 +227,8 @@ def _build_summary(db: Session, scenario: str | None = None) -> AnalystSummary:
         total_tickets=len(tickets),
         open_triage=len(open_triage),
         triage_age_minutes=max(triage_ages, default=0),
+        stuck_flagged=sum(flag["stuck_level"] == "flag" for flag in stuck_flags.values()),
+        stuck_escalated=sum(flag["stuck_level"] == "escalate" for flag in stuck_flags.values()),
         by_arm=by_arm,
     )
 

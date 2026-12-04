@@ -140,6 +140,9 @@ describe("employee ticket portal", () => {
       busy={false}
       onThresholdChange={() => {}}
       onSaveThresholds={() => {}}
+      stuckThresholds={null}
+      onStuckThresholdChange={() => {}}
+      onSaveStuckThresholds={() => {}}
     />);
     expect(screen.getByText("Synthetic data - no real accuracy or effect is claimed")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "SCALE" })).toBeInTheDocument();
@@ -161,6 +164,9 @@ describe("employee ticket portal", () => {
       busy={false}
       onThresholdChange={onThresholdChange}
       onSaveThresholds={onSaveThresholds}
+      stuckThresholds={null}
+      onStuckThresholdChange={() => {}}
+      onSaveStuckThresholds={() => {}}
     />);
     fireEvent.click(screen.getByLabelText("Shadow mode (model suggestions go to human triage)"));
     expect(onThresholdChange).toHaveBeenCalledWith({ high_threshold: 0.9, medium_threshold: 0.75, shadow_mode: false });

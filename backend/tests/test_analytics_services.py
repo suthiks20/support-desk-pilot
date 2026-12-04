@@ -3,10 +3,11 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from app.models import AssignmentHistory, Ticket, User
+from app.models import AssignmentHistory, AuditLog, RoutingSettings, Ticket, User
 from app.security import hash_password
 from app.services.buckets import compute_time_buckets
 from app.services.stats import bootstrap_treatment_control_difference, evaluate_pilot_decision
+from app.services.stuck import classify_stuck_duration, duration_percentiles, flag_queue_tickets, get_stuck_thresholds
 
 
 def test_time_buckets_remove_overlapping_approval_wait(db_session):
@@ -142,3 +143,44 @@ def test_pilot_decision_rules_cover_scale_iterate_stop_and_safety():
     experience_report = evaluate_pilot_decision(experience_failure, control, resolution_ci, reopen_ci)
     assert experience_report["verdict"] == "STOP"
     assert experience_report["rules"]["experience_guardrail"] is False
+
+
+def test_stuck_percentiles_overrides_and_escalation_audit_are_deterministic(db_session):
+    """Fixed history gives stable flags, admin overrides apply, and P90 audit is once-only."""
+
+    assert duration_percentiles(tuple(float(value) for value in range(1, 101))) == (75.0, 90.0)
+    assert classify_stuck_duration(75.0, 75.0, 90.0) is None
+    assert classify_stuck_duration(75.1, 75.0, 90.0) == "flag"
+    assert classify_stuck_duration(90.1, 75.0, 90.0) == "escalate"
+
+    employee = User(
+        username="stuck_employee",
+        employee_id="STUCK-EMP-1",
+        display_name="Synthetic Stuck Employee",
+        role="employee",
+        password_hash=hash_password("test-password"),
+    )
+    db_session.add(employee)
+    db_session.flush()
+    now = datetime.now(timezone.utc)
+    ticket = Ticket(
+        employee_user_id=employee.id,
+        category="Other / unclear",
+        title="Synthetic overdue request",
+        description="This synthetic request is still open.",
+        experiment_arm="control",
+        status="assigned",
+        created_at=now - timedelta(hours=12),
+        updated_at=now - timedelta(hours=12),
+    )
+    settings = RoutingSettings(id=1, stuck_p75_override_hours=5, stuck_p90_override_hours=10)
+    db_session.add_all([ticket, settings])
+    db_session.commit()
+    thresholds = get_stuck_thresholds(db_session)
+    assert (thresholds.p75_hours, thresholds.p90_hours) == (5, 10)
+
+    first = flag_queue_tickets(db_session, [ticket], actor_user_id=employee.id, now=now)
+    second = flag_queue_tickets(db_session, [ticket], actor_user_id=employee.id, now=now)
+    assert first[ticket.id]["stuck_level"] == "escalate"
+    assert second[ticket.id]["stuck_level"] == "escalate"
+    assert db_session.query(AuditLog).filter_by(event_type="stuck_ticket_escalated", entity_id=str(ticket.id)).count() == 1

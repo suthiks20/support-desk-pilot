@@ -19,6 +19,7 @@ from app.schemas import (
 )
 from app.services.assignment import apply_resolver_handoff
 from app.services.approvals import create_approval_request
+from app.services.stuck import flag_queue_tickets
 
 router = APIRouter(prefix="/staff/resolver", tags=["resolver workflows"])
 ACTIVE_TICKET_STATUSES = ("assigned", "in_progress")
@@ -41,7 +42,11 @@ def resolver_queue(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Resolver account has no assigned team")
         query = query.filter(Ticket.resolving_team == user.team)
     tickets = query.order_by(Ticket.updated_at.asc()).limit(200).all()
-    return [serialize_staff_ticket(ticket) for ticket in tickets]
+    stuck_flags = flag_queue_tickets(db, tickets, actor_user_id=user.id)
+    return [
+        serialize_staff_ticket(ticket).model_copy(update=stuck_flags[ticket.id])
+        for ticket in tickets
+    ]
 
 
 @router.post("/tickets/{ticket_id}/start", response_model=StaffTicketResponse)
