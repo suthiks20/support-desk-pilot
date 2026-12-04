@@ -42,6 +42,8 @@ Requirements: Python 3.11+ and Node.js 20+.
 
 4. Sign in with any seeded role below. All demo accounts use the `SUPPORT_DESK_DEMO_PASSWORD` configured above. Team resolvers are named `resolver_<team_name_with_underscores>`.
 
+Schema changes use `Base.metadata.create_all` without Alembic. `create_all` creates missing tables but does not migrate columns on an existing SQLite file. For this schema update, point `SUPPORT_DESK_DATABASE_URL` at a fresh development database, then run `python -m app.seed`; back up any local data before replacing an existing database.
+
 | Role | Username |
 |---|---|
 | Employee | `demo_employee` |

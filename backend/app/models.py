@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -30,6 +30,9 @@ class Ticket(Base):
     """A synthetic or pilot support request and its eventual outcome."""
 
     __tablename__ = "tickets"
+    __table_args__ = (
+        CheckConstraint("csat_score IS NULL OR csat_score BETWEEN 1 AND 5", name="ck_ticket_csat_score"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     employee_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -44,17 +47,68 @@ class Ticket(Base):
     resolving_team: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     first_resolver_team: Mapped[str | None] = mapped_column(String(80), nullable=True)
     closing_team: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    fixed_by_team: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     resolution_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     confidence_band: Mapped[str | None] = mapped_column(String(16), nullable=True)
     synthetic: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_touch_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    access_request_confirmed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    approval_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approval_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    csat_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    csat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reopened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    parent_ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id"), nullable=True, index=True)
+    channel: Mapped[str] = mapped_column(String(32), default="portal", nullable=False)
+    scenario: Mapped[str] = mapped_column(String(32), default="baseline", nullable=False, index=True)
 
     employee: Mapped[User] = relationship(back_populates="tickets")
     routing_decisions: Mapped[list["RoutingDecision"]] = relationship(back_populates="ticket")
     approval_requests: Mapped[list["ApprovalRequest"]] = relationship(back_populates="ticket")
+    assignment_history: Mapped[list["AssignmentHistory"]] = relationship(back_populates="ticket", order_by="AssignmentHistory.assigned_at")
+    intake_events: Mapped[list["IntakeEvent"]] = relationship(back_populates="ticket")
+
+
+class AssignmentHistory(Base):
+    """An immutable assignment segment used to measure routing and hand-offs."""
+
+    __tablename__ = "assignment_history"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('rule', 'model_high', 'model_medium', 'triage_human', 'employee_category', 'resolver_handoff', 'legacy')",
+            name="ck_assignment_history_kind",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id"), index=True)
+    team: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    ticket: Mapped[Ticket] = relationship(back_populates="assignment_history")
+
+
+class IntakeEvent(Base):
+    """Intake start/submission timestamps for timing and abandonment measurement."""
+
+    __tablename__ = "intake_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[str] = mapped_column(String(80), index=True)
+    arm: Mapped[str] = mapped_column(String(16), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id"), nullable=True, index=True)
+
+    ticket: Mapped[Ticket | None] = relationship(back_populates="intake_events")
 
 
 class RoutingDecision(Base):
