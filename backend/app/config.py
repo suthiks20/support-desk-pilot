@@ -1,6 +1,7 @@
 """Application settings loaded from the environment."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,6 +22,15 @@ class Settings(BaseSettings):
     demo_password: SecretStr | None = None
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60
+    legacy_other_team: Literal[
+        "Network Access",
+        "Identity and Access",
+        "Endpoint Support",
+        "Software Packaging",
+        "Security Operations",
+        "HR Systems",
+        "Finance Apps",
+    ] = "Endpoint Support"
 
 
 @lru_cache

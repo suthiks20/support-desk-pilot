@@ -32,7 +32,7 @@ class RouteResult:
     assigned_team: str
     suggested_team: str
     confidence: float | None
-    confidence_band: str
+    confidence_band: str | None
     decision_type: str
     model_version: str | None
 
@@ -64,12 +64,13 @@ def route_ticket(
     experiment_arm: str,
     high_threshold: float = HIGH_CONFIDENCE,
     medium_threshold: float = MEDIUM_CONFIDENCE,
+    legacy_other_team: str = "Endpoint Support",
 ) -> RouteResult:
-    """Apply legacy routing for control, then rules and confidence gates for treatment."""
+    """Apply category-only routing for control, then rules and confidence gates for treatment."""
 
     if experiment_arm == "control":
-        legacy_team = "Network Access" if category == "VPN access" else "General Service Desk"
-        return RouteResult(legacy_team, legacy_team, None, "control", "legacy_category", None)
+        legacy_team = "Network Access" if category == "VPN access" else legacy_other_team
+        return RouteResult(legacy_team, legacy_team, None, None, "legacy", None)
 
     if SENSITIVE_TERMS.search(text):
         return RouteResult(HUMAN_TRIAGE, HUMAN_TRIAGE, None, "low", "sensitive_triage", None)

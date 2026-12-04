@@ -11,6 +11,7 @@ from app.database import get_db
 from app.dependencies import require_roles
 from app.models import RoutingDecision, Ticket, User
 from app.schemas import AnalystSummary, ArmMetrics
+from app.services.assignment import misroute_status
 
 router = APIRouter(prefix="/analytics", tags=["analyst reporting"])
 
@@ -34,12 +35,12 @@ def _p90(values: list[float]) -> float | None:
     return ordered[max(0, math.ceil(0.9 * len(ordered)) - 1)]
 
 
-def _arm_metrics(tickets: list[Ticket], decisions: dict[int, list[RoutingDecision]]) -> ArmMetrics:
+def _arm_metrics(db: Session, tickets: list[Ticket], decisions: dict[int, list[RoutingDecision]]) -> ArmMetrics:
     """Calculate the supported synthetic metrics for one experiment arm."""
 
     durations = [duration for ticket in tickets if (duration := _hours(ticket)) is not None]
-    closed = [ticket for ticket in tickets if ticket.closing_team is not None]
-    misroutes = [ticket for ticket in closed if ticket.first_resolver_team != ticket.closing_team]
+    closed = [ticket for ticket in tickets if ticket.fixed_by_team is not None]
+    misroutes = [ticket for ticket in closed if misroute_status(db, ticket) is True]
     auto_routed = [
         ticket
         for ticket in tickets
@@ -75,7 +76,7 @@ def summary(
     for decision in all_decisions:
         decision_map.setdefault(decision.ticket_id, []).append(decision)
     by_arm = {
-        arm: _arm_metrics([ticket for ticket in tickets if ticket.experiment_arm == arm], decision_map)
+        arm: _arm_metrics(db, [ticket for ticket in tickets if ticket.experiment_arm == arm], decision_map)
         for arm in ("treatment", "control")
     }
     open_triage = [ticket for ticket in tickets if ticket.status == "triage"]

@@ -64,6 +64,8 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [destinations, setDestinations] = useState<Record<number, string>>({});
   const [resolutionCodes, setResolutionCodes] = useState<Record<number, string>>({});
+  const [resolverActions, setResolverActions] = useState<Record<number, string>>({});
+  const [handoffReasons, setHandoffReasons] = useState<Record<number, string>>({});
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -225,14 +227,28 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
                   () => apiRequest(session, `/staff/resolver/tickets/${ticket.id}/start`, { method: "POST" }),
                   `Work started on ticket #${ticket.id}.`,
                 )} className="h-9 rounded-md bg-[#174c3d] px-3 text-sm font-medium text-white">Start work</button>}
-                <select aria-label={`Resolution code for ticket ${ticket.id}`} value={resolutionCodes[ticket.id] ?? "fixed"} onChange={(event) => setResolutionCodes({ ...resolutionCodes, [ticket.id]: event.target.value })} className="h-9 rounded-md border border-[#d6ded7] bg-white px-2 text-sm">
-                  <option value="fixed">Fixed</option><option value="workaround">Workaround</option><option value="not_reproducible">Not reproducible</option><option value="duplicate">Duplicate</option><option value="other">Other</option>
+                <select aria-label={`Next action for ticket ${ticket.id}`} value={resolverActions[ticket.id] ?? "close"} onChange={(event) => setResolverActions({ ...resolverActions, [ticket.id]: event.target.value })} className="h-9 rounded-md border border-[#d6ded7] bg-white px-2 text-sm">
+                  <option value="close">Close ticket</option><option value="handoff">Wrong team? Hand off</option>
                 </select>
+                {resolverActions[ticket.id] === "handoff" ? <>
+                  <select aria-label={`Handoff team for ticket ${ticket.id}`} value={destinations[ticket.id] ?? TEAMS.find((team) => team !== ticket.assigned_team) ?? TEAMS[0]} onChange={(event) => setDestinations({ ...destinations, [ticket.id]: event.target.value })} className="h-9 rounded-md border border-[#d6ded7] bg-white px-2 text-sm">
+                    {TEAMS.filter((team) => team !== ticket.assigned_team).map((team) => <option key={team}>{team}</option>)}
+                  </select>
+                  <input aria-label={`Handoff reason for ticket ${ticket.id}`} required minLength={3} maxLength={500} value={handoffReasons[ticket.id] ?? ""} onChange={(event) => setHandoffReasons({ ...handoffReasons, [ticket.id]: event.target.value })} placeholder="Why is this the wrong team?" className="h-9 min-w-48 rounded-md border border-[#d6ded7] px-2 text-sm" />
+                  <button disabled={busy || (handoffReasons[ticket.id] ?? "").trim().length < 3} onClick={() => void perform(
+                    () => apiRequest(session, `/staff/resolver/tickets/${ticket.id}/handoff`, { method: "POST", body: JSON.stringify({ team: destinations[ticket.id] ?? TEAMS.find((team) => team !== ticket.assigned_team) ?? TEAMS[0], reason: handoffReasons[ticket.id] }) }),
+                    `Ticket #${ticket.id} handed off to another team.`,
+                  )} className="h-9 rounded-md bg-[#174c3d] px-3 text-sm font-medium text-white disabled:opacity-50">Hand off</button>
+                </> : <>
+                  <select aria-label={`Resolution code for ticket ${ticket.id}`} value={resolutionCodes[ticket.id] ?? "fixed"} onChange={(event) => setResolutionCodes({ ...resolutionCodes, [ticket.id]: event.target.value })} className="h-9 rounded-md border border-[#d6ded7] bg-white px-2 text-sm">
+                    <option value="fixed">Fixed</option><option value="workaround">Workaround</option><option value="not_reproducible">Not reproducible</option><option value="duplicate">Duplicate</option><option value="other">Other</option>
+                  </select>
                 {ticket.approval_status === "pending" && <p className="w-full text-xs text-[#8a5b1d]">Close is blocked until a human approver decides.</p>}
                 <button disabled={busy || ticket.approval_status === "pending"} onClick={() => void perform(
                   () => apiRequest(session, `/staff/resolver/tickets/${ticket.id}/close`, { method: "POST", body: JSON.stringify({ resolution_code: resolutionCodes[ticket.id] ?? "fixed", note: "Resolver recorded the resolution." }) }),
                   `Ticket #${ticket.id} closed by ${ticket.assigned_team ?? "the resolver team"}.`,
                 )} className="h-9 rounded-md border border-[#d6ded7] px-3 text-sm font-medium text-[#38443b]">Close ticket</button>
+                </>}
               </div>
             </article>
           ))}

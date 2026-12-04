@@ -54,6 +54,7 @@ def populate_database(db: Session, demo_password: str, ticket_count: int = 3000)
                 employee_id=f"DEMO-{role.upper()}",
                 display_name=f"Demo {role.replace('_', ' ').title()}",
                 role=role,
+                team="Network Access" if role == "resolver" else None,
                 password_hash=password_hash_value,
             )
         )

@@ -75,7 +75,9 @@ def test_control_ticket_skips_questions_and_uses_legacy_route(client, db_session
     )
     assert response.status_code == 201
     body = response.json()
-    assert body["assigned_team"] == "General Service Desk"
+    assert body["assigned_team"] == "Endpoint Support"
+    assert body["confidence"] is None
+    assert body["confidence_band"] is None
     ticket = db_session.query(Ticket).filter_by(id=body["id"]).one()
     assert ticket.need_answer is None
     assert ticket.affected_answer is None

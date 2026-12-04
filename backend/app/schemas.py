@@ -57,6 +57,7 @@ class TicketResponse(BaseModel):
     experiment_arm: str
     assigned_team: str | None
     first_resolver_team: str | None
+    fixed_by_team: str | None = None
     confidence: float | None
     confidence_band: str | None
     approval_status: str | None = None
@@ -76,6 +77,7 @@ class StaffTicketResponse(BaseModel):
     assigned_team: str | None
     first_resolver_team: str | None
     closing_team: str | None
+    fixed_by_team: str | None
     resolution_code: str | None
     experiment_arm: str
     confidence: float | None
@@ -106,6 +108,12 @@ class ResolverRerouteRequest(TriageRouteRequest):
     """Destination team selected by a resolver for a flagged ticket."""
 
     note: str = Field(min_length=3, max_length=500)
+
+
+class ResolverHandoffRequest(TriageRouteRequest):
+    """Destination and reason for a resolver team hand-off."""
+
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class ResolveTicketRequest(BaseModel):

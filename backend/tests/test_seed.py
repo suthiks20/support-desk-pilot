@@ -15,6 +15,7 @@ def test_seed_creates_synthetic_tickets_and_all_roles(db_session):
     assert {ticket.closing_team for ticket in tickets} == set(TEAMS)
     assert {user.role for user in users} >= {"employee", "triage_agent", "approver", "resolver", "analyst", "admin"}
     assert {ticket.experiment_arm for ticket in tickets} <= {"treatment", "control"}
+    assert next(user for user in users if user.username == "demo_resolver").team == "Network Access"
 
 
 def test_stable_arm_is_repeatable():

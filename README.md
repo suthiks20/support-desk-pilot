@@ -65,17 +65,17 @@ For API exploration, open `http://127.0.0.1:8000/docs`. `POST /auth/login` retur
 ## Staff workflows
 
 - `triage_agent`: review low-confidence/sensitive tickets, record first touch, and assign a resolving team.
-- `resolver`: work the assigned team queue, re-route medium-confidence tickets, and close tickets with a resolution code. The closing team is stored as the ground-truth label.
+- `resolver`: work the assigned team queue, re-route medium-confidence tickets, hand off wrong-team tickets with a reason, and close tickets with a resolution code. The team that closes is stored as `fixed_by_team` ground truth.
 - `approver`: approve or reject pending privileged/ambiguous requests. Approval is only a human decision; the app has no access-provisioning operation.
 - `analyst`: compare synthetic treatment/control counts, resolution time, misroute rate, and routing/override shares.
 - `admin`: view the analyst summary and audit events, and change confidence gates for new tickets.
 
-Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`. All protected routes require a JWT and enforce roles server-side.
+Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`. All protected routes require a JWT and enforce roles server-side. Control maps `VPN access` to `Network Access` and `Other / unclear` to `SUPPORT_DESK_LEGACY_OTHER_TEAM` (default `Endpoint Support`). Assignment history records each team transition; triage itself is not counted as a resolver team.
 
 ## Milestones
 
 1. Project skeleton, JWT auth, database models, and synthetic seed: implemented.
-2. Employee ticket creation, stable experiment assignment, initial routing rules and synthetic classifier: implemented.
+2. Employee ticket creation, stable experiment assignment, category-only control routing, assignment history, resolver hand-offs, and history-based misroute/TTFCA helpers: implemented.
 3. Human approval lane and privileged-action safety tests: implemented.
 4. Resolver and triage queues, first-touch alerts, and team routing: implemented; configurable stuck-ticket escalation remains pending.
 5. Basic analyst treatment/control summary: implemented; full time-bucket and shadow-prediction breakdown remains pending.

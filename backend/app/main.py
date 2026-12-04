@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import Base, SessionLocal, engine, get_db
 from app.dependencies import get_current_user, require_roles
 from app.experiment import stable_arm
@@ -16,9 +17,11 @@ from app.routing import classify_action_type, get_confidence_thresholds, route_t
 from app.routes import admin as admin_routes
 from app.routes import analytics as analytics_routes
 from app.routes import approvals as approval_routes
+from app.routes import resolver as resolver_routes
 from app.routes import staff as staff_routes
 from app.schemas import CreateTicketRequest, LoginRequest, TicketResponse, TokenResponse, UserResponse
 from app.security import create_access_token, verify_password
+from app.services.assignment import record_assignment
 
 STATUS_MESSAGES = {
     "triage": "Your request is waiting for a support specialist to review it.",
@@ -43,6 +46,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Support Desk Pilot", version="0.1.0", lifespan=lifespan)
 app.include_router(staff_routes.router)
+app.include_router(resolver_routes.router)
 app.include_router(approval_routes.router)
 app.include_router(admin_routes.router)
 app.include_router(analytics_routes.router)
@@ -68,6 +72,7 @@ def serialize_ticket(ticket: Ticket) -> TicketResponse:
         experiment_arm=ticket.experiment_arm,
         assigned_team=ticket.resolving_team,
         first_resolver_team=ticket.first_resolver_team,
+        fixed_by_team=ticket.fixed_by_team,
         confidence=ticket.confidence,
         confidence_band=ticket.confidence_band,
         approval_status=ticket.approval_requests[0].status if ticket.approval_requests else None,
@@ -153,7 +158,15 @@ def create_ticket(
     )
     routing_text = mask_sensitive_text(raw_routing_text)
     high_threshold, medium_threshold = get_confidence_thresholds(db)
-    route = route_ticket(payload.category, routing_text, arm, high_threshold, medium_threshold)
+    settings = get_settings()
+    route = route_ticket(
+        payload.category,
+        routing_text,
+        arm,
+        high_threshold,
+        medium_threshold,
+        settings.legacy_other_team,
+    )
     is_triage = route.confidence_band == "low"
     ticket.resolving_team = None if is_triage else route.assigned_team
     ticket.first_resolver_team = None if is_triage else route.assigned_team
@@ -161,6 +174,16 @@ def create_ticket(
     ticket.confidence_band = route.confidence_band
     ticket.status = "triage" if is_triage else "assigned"
     ticket.updated_at = datetime.now(timezone.utc)
+    if is_triage:
+        record_assignment(db, ticket, None, "triage_human", None, now)
+    else:
+        assignment_kind = {
+            "legacy": "legacy",
+            "obvious_rule": "rule",
+            "auto_route": "model_high",
+            "flagged_route": "model_medium",
+        }.get(route.decision_type, "rule")
+        record_assignment(db, ticket, route.assigned_team, assignment_kind, None, now)
     db.add(
         RoutingDecision(
             ticket_id=ticket.id,

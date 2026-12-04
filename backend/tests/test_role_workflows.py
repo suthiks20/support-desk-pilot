@@ -1,9 +1,10 @@
 """Integration tests for staff roles, permissions, and privileged approval safety."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from app.models import ApprovalRequest, AuditLog, Ticket, User
+from app.models import ApprovalRequest, AssignmentHistory, AuditLog, Ticket, User
 from app.security import hash_password
+from app.services.assignment import misroute_status, wrong_queue_hours
 
 
 def create_user(db_session, username: str, role: str, team: str | None = None) -> User:
@@ -129,6 +130,62 @@ def test_resolver_closes_ticket_and_closing_team_is_ground_truth(client, db_sess
     assert closed.status_code == 200
     assert closed.json()["status"] == "closed"
     assert closed.json()["closing_team"] == "Identity and Access"
+    assert closed.json()["fixed_by_team"] == "Identity and Access"
+
+
+def test_control_other_misroute_handoff_counts_wrong_queue_time(client, db_session):
+    """A control Other ticket misrouted to the legacy team is measured after hand-off."""
+
+    employee = create_user(db_session, "handoff_employee", "employee")
+    employee.employee_id = "SYN-EMP-0001"
+    db_session.commit()
+    endpoint_resolver = create_user(db_session, "endpoint_resolver", "resolver", "Endpoint Support")
+    security_resolver = create_user(db_session, "security_resolver", "resolver", "Security Operations")
+    employee_headers = login_headers(client, employee.username)
+
+    created = client.post(
+        "/tickets",
+        json={
+            "category": "Other / unclear",
+            "title": "Control ticket for legacy routing",
+            "description": "The application returns an error during this synthetic control request.",
+        },
+        headers=employee_headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["experiment_arm"] == "control"
+    assert created.json()["assigned_team"] == "Endpoint Support"
+    ticket_id = created.json()["id"]
+    initial_assignment = db_session.query(AssignmentHistory).filter_by(ticket_id=ticket_id).one()
+    assert initial_assignment.kind == "legacy"
+    initial_assignment.assigned_at = initial_assignment.assigned_at - timedelta(minutes=10)
+    db_session.commit()
+
+    endpoint_headers = login_headers(client, endpoint_resolver.username)
+    handoff = client.post(
+        f"/staff/resolver/tickets/{ticket_id}/handoff",
+        json={"team": "Security Operations", "reason": "Endpoint team confirmed this belongs to security."},
+        headers=endpoint_headers,
+    )
+    assert handoff.status_code == 200
+    assert handoff.json()["assigned_team"] == "Security Operations"
+
+    security_headers = login_headers(client, security_resolver.username)
+    closed = client.post(
+        f"/staff/resolver/tickets/{ticket_id}/close",
+        json={"resolution_code": "fixed", "note": "Resolved by the security team."},
+        headers=security_headers,
+    )
+    assert closed.status_code == 200
+    ticket = db_session.get(Ticket, ticket_id)
+    assert ticket is not None
+    assert ticket.fixed_by_team == "Security Operations"
+    assert misroute_status(db_session, ticket) is True
+    assert wrong_queue_hours(db_session, ticket) > 0
+    analyst = create_user(db_session, "handoff_analyst", "analyst")
+    report = client.get("/analytics/summary", headers=login_headers(client, analyst.username))
+    assert report.status_code == 200
+    assert report.json()["by_arm"]["control"]["misroute_rate"] == 1.0
 
 
 def test_privileged_ticket_requires_human_approval_and_never_grants_access(client, db_session):
