@@ -17,12 +17,14 @@ from app.routing import get_confidence_thresholds, get_shadow_mode, route_ticket
 from app.routes import admin as admin_routes
 from app.routes import analytics as analytics_routes
 from app.routes import approvals as approval_routes
+from app.routes import employee as employee_routes
 from app.routes import resolver as resolver_routes
 from app.routes import staff as staff_routes
 from app.schemas import CreateTicketRequest, LoginRequest, TicketResponse, TokenResponse, UserResponse
 from app.security import create_access_token, verify_password
 from app.services.assignment import record_assignment
 from app.services.approvals import create_approval_request
+from app.services.intake import submit_intake_event
 
 STATUS_MESSAGES = {
     "triage": "Your request is waiting for a support specialist to review it.",
@@ -50,6 +52,7 @@ app = FastAPI(title="Support Desk Pilot", version="0.1.0", lifespan=lifespan)
 app.include_router(staff_routes.router)
 app.include_router(resolver_routes.router)
 app.include_router(approval_routes.router)
+app.include_router(employee_routes.router)
 app.include_router(admin_routes.router)
 app.include_router(analytics_routes.router)
 
@@ -64,20 +67,30 @@ def serialize_user(user: User) -> UserResponse:
 def serialize_ticket(ticket: Ticket) -> TicketResponse:
     """Map persisted state to the employee-facing ticket response."""
 
+    approval_status = ticket.approval_requests[0].status if ticket.approval_requests else None
+    status_message = (
+        "Your request is waiting for a human approval decision."
+        if approval_status == "pending"
+        else STATUS_MESSAGES.get(ticket.status, "Your request has been received.")
+    )
     return TicketResponse(
         id=ticket.id,
         category=ticket.category,
         title=ticket.title,
         description=ticket.description,
         status=ticket.status,
-        status_message=STATUS_MESSAGES.get(ticket.status, "Your request has been received."),
+        status_message=status_message,
         experiment_arm=ticket.experiment_arm,
         assigned_team=ticket.resolving_team,
         first_resolver_team=ticket.first_resolver_team,
         fixed_by_team=ticket.fixed_by_team,
         confidence=ticket.confidence,
         confidence_band=ticket.confidence_band,
-        approval_status=ticket.approval_requests[0].status if ticket.approval_requests else None,
+        approval_status=approval_status,
+        parent_ticket_id=ticket.parent_ticket_id,
+        csat_score=ticket.csat_score,
+        csat_at=ticket.csat_at,
+        reopened_at=ticket.reopened_at,
         created_at=ticket.created_at,
         updated_at=ticket.updated_at,
     )
@@ -129,6 +142,10 @@ def create_ticket(
         (payload.need_answer, payload.affected_answer, payload.blocked_answer, payload.access_request_confirmed)
     ):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Treatment intake requires all four questions")
+    if payload.parent_ticket_id is not None:
+        parent = db.get(Ticket, payload.parent_ticket_id)
+        if parent is None or parent.employee_user_id != user.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Follow-up ticket not found")
 
     now = datetime.now(timezone.utc)
     ticket = Ticket(
@@ -149,9 +166,11 @@ def create_ticket(
         synthetic=True,
         created_at=now,
         updated_at=now,
+        parent_ticket_id=payload.parent_ticket_id,
     )
     db.add(ticket)
     db.flush()
+    submit_intake_event(db, user, arm, payload.intake_event_id, ticket.id, now)
 
     routing_text = build_routing_text(
         payload.category,

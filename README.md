@@ -58,7 +58,7 @@ Run checks from the repository root with `pytest`, and from `frontend` with `npm
 
 ## Raise and track a ticket
 
-Open `http://127.0.0.1:5173` and sign in with `demo_employee` and the configured demo password. The assigned experiment arm is stable for that employee ID. Treatment users see the three support questions plus an access/permission confirmation; control users see category-based intake only. Select `Other / unclear` or `VPN access`, enter a short title and description, and submit. The ticket appears in **Your tickets**, with a plain-language status and assigned team. Status refreshes every 15 seconds; use the refresh button to check immediately. Employee ticket data is visible only to its owner.
+Open `http://127.0.0.1:5173` and sign in with `demo_employee` and the configured demo password. The assigned experiment arm is stable for that employee ID. Treatment users see the three support questions plus an access/permission confirmation; control users see category-based intake only. Select `Other / unclear` or `VPN access`, enter a short title and description, and submit. Intake start/submission timestamps measure form time and abandonment after 30 minutes. Employees can link an owned ticket as a follow-up, rate closed tickets from 1-5, or reopen a closed ticket. The ticket appears in **Your tickets**, with a plain-language status and assigned team. Status refreshes every 15 seconds; use the refresh button to check immediately. Employee ticket data is visible only to its owner.
 
 For API exploration, open `http://127.0.0.1:8000/docs`. `POST /auth/login` returns a bearer token; authorize with it to try `GET /tickets` or create a ticket with `POST /tickets`.
 
@@ -87,7 +87,7 @@ Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, t
 5. 3,500-ticket baseline seed matching the deck with equal treatment/control outcomes, category misroutes, lognormal resolution tails, approval samples, CSAT, reopen and repeat-contact data: implemented.
 6. Five-bucket/per-arm analytics, employee-cluster bootstrap intervals, and go/stop rules: implemented and tested; seeded baseline is not treatment-effect evidence.
 7. P75/P90 stuck-ticket flags, one-time escalation audit, and admin overrides: implemented.
-8. Intake timing, CSAT, reopen, and repeat-contact UI: pending.
+8. Intake timing, CSAT, reopen, and repeat-contact UI: implemented; abandonment uses the 30-minute threshold.
 9. Impact calculator: pending.
 10. Frontend page/API decomposition and decision/calculator views: partial; role workspaces are working.
 11. Startup seeding, CORS, and deployment configuration: pending.

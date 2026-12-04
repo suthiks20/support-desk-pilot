@@ -18,6 +18,9 @@ describe("employee ticket portal", () => {
           json: async () => ({ access_token: "token", user: { display_name: "Demo Employee", role: "employee", experiment_arm: "treatment" } }),
         });
       }
+      if (url === "/intake/start") {
+        return Promise.resolve({ ok: true, json: async () => ({ event_id: 17, experiment_arm: "treatment" }) });
+      }
       return Promise.resolve({ ok: true, json: async () => [] });
     }));
     render(<App />);
@@ -39,6 +42,9 @@ describe("employee ticket portal", () => {
           json: async () => ({ access_token: "token", user: { display_name: "Control Employee", role: "employee", experiment_arm: "control" } }),
         });
       }
+      if (url === "/intake/start") {
+        return Promise.resolve({ ok: true, json: async () => ({ event_id: 17, experiment_arm: "control" }) });
+      }
       if (url === "/tickets" && init?.method === "POST") {
         return Promise.resolve({
           ok: true,
@@ -56,6 +62,7 @@ describe("employee ticket portal", () => {
     expect(screen.queryByLabelText("What do you need help with?")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Short title"), { target: { value: "Cannot open the portal" } });
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "The portal does not load for me." } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submit ticket" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Submit ticket" }));
     expect(await screen.findByText("Ticket #41 was submitted.")).toBeInTheDocument();
     const submitCall = fetchMock.mock.calls.find(([url, init]) => url === "/tickets" && init?.method === "POST");
@@ -63,6 +70,7 @@ describe("employee ticket portal", () => {
       category: "Other / unclear",
       title: "Cannot open the portal",
       description: "The portal does not load for me.",
+      intake_event_id: 17,
     });
   });
 
@@ -73,6 +81,9 @@ describe("employee ticket portal", () => {
           ok: true,
           json: async () => ({ access_token: "token", user: { display_name: "Treatment Employee", role: "employee", experiment_arm: "treatment" } }),
         });
+      }
+      if (url === "/intake/start") {
+        return Promise.resolve({ ok: true, json: async () => ({ event_id: 18, experiment_arm: "treatment" }) });
       }
       if (url === "/tickets" && init?.method === "POST") {
         return Promise.resolve({
@@ -94,6 +105,7 @@ describe("employee ticket portal", () => {
     fireEvent.change(screen.getByLabelText("Are you blocked?"), { target: { value: "yes" } });
     fireEvent.change(screen.getByLabelText("Is this a request for access or a permission change?"), { target: { value: "not_sure" } });
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Please check the synthetic access request." } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submit ticket" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Submit ticket" }));
     expect(await screen.findByText("Ticket #52 was submitted.")).toBeInTheDocument();
     const submitCall = fetchMock.mock.calls.find(([url, init]) => url === "/tickets" && init?.method === "POST");
@@ -102,7 +114,60 @@ describe("employee ticket portal", () => {
       affected_answer: "My account",
       blocked_answer: "yes",
       access_request_confirmed: "not_sure",
+      intake_event_id: 18,
     });
+  });
+
+  it("lets an employee rate and reopen a closed ticket", async () => {
+    let ticket = {
+      id: 81,
+      category: "Other / unclear",
+      title: "Closed synthetic ticket",
+      status: "closed",
+      status_message: "Your request has been marked as resolved.",
+      experiment_arm: "control",
+      approval_status: null,
+      assigned_team: "Endpoint Support",
+      confidence: null,
+      confidence_band: "control",
+      parent_ticket_id: null,
+      csat_score: null as number | null,
+      reopened_at: null as string | null,
+    };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/auth/login") {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ access_token: "token", user: { display_name: "Feedback Employee", role: "employee", experiment_arm: "control" } }),
+        });
+      }
+      if (url === "/intake/start") {
+        return Promise.resolve({ ok: true, json: async () => ({ event_id: 81, experiment_arm: "control" }) });
+      }
+      if (url === "/tickets" && init?.method !== "POST") {
+        return Promise.resolve({ ok: true, json: async () => [ticket] });
+      }
+      if (url === "/tickets/81/csat") {
+        ticket = { ...ticket, csat_score: JSON.parse(String(init?.body)).score };
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      }
+      if (url === "/tickets/81/reopen") {
+        ticket = { ...ticket, status: "assigned", status_message: "Your request has been reopened.", reopened_at: "2026-12-04T10:00:00Z" };
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    }));
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "feedback_employee" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "demo-password" } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    expect(await screen.findByText("Closed synthetic ticket")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Submit CSAT" }));
+    expect(await screen.findByText("Thanks for rating ticket #81.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Your rating: 4/5")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Reopen ticket" }));
+    expect(await screen.findByText("Ticket #81 was reopened.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Your request has been reopened.")).toBeInTheDocument());
   });
 
   it("shows a useful message when credentials are rejected", async () => {

@@ -44,6 +44,8 @@ class CreateTicketRequest(BaseModel):
     affected_answer: str | None = Field(default=None, max_length=1000)
     blocked_answer: Literal["yes", "partially", "no"] | None = None
     access_request_confirmed: Literal["yes", "no", "not_sure"] | None = None
+    intake_event_id: int | None = Field(default=None, gt=0)
+    parent_ticket_id: int | None = Field(default=None, gt=0)
 
 
 class TicketResponse(BaseModel):
@@ -62,8 +64,36 @@ class TicketResponse(BaseModel):
     confidence: float | None
     confidence_band: str | None
     approval_status: str | None = None
+    parent_ticket_id: int | None = None
+    csat_score: int | None = None
+    csat_at: datetime | None = None
+    reopened_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class IntakeStartResponse(BaseModel):
+    """New employee intake session for timing and abandonment measurement."""
+
+    event_id: int
+    experiment_arm: str
+
+
+class EmployeeFeedbackResponse(BaseModel):
+    """Result of employee feedback or a ticket reopen action."""
+
+    ticket_id: int
+    status: str
+    status_message: str
+    csat_score: int | None = None
+    csat_at: datetime | None = None
+    reopened_at: datetime | None = None
+
+
+class CSATRequest(BaseModel):
+    """Employee satisfaction score submitted after ticket resolution."""
+
+    score: int = Field(ge=1, le=5)
 
 
 class StaffTicketResponse(BaseModel):

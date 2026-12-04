@@ -214,6 +214,7 @@ def test_privileged_ticket_requires_human_approval_and_never_grants_access(clien
     assert response.status_code == 201
     ticket_id = response.json()["id"]
     assert response.json()["approval_status"] == "pending"
+    assert response.json()["status_message"] == "Your request is waiting for a human approval decision."
     approval = db_session.query(ApprovalRequest).filter_by(ticket_id=ticket_id).one()
     assert approval.action_type == "access_grant"
     assert approval.status == "pending"
