@@ -76,6 +76,8 @@ For API exploration, open `http://127.0.0.1:8000/docs`. `POST /auth/login` retur
 
 Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`. All protected routes require a JWT and enforce roles server-side. Control maps `VPN access` to `Network Access` and `Other / unclear` to `SUPPORT_DESK_LEGACY_OTHER_TEAM` (default `Endpoint Support`). Assignment history records each team transition; triage itself is not counted as a resolver team.
 
+Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, the five exclusive time buckets, approval/CSAT/reopen/repeat/intake measures, and triage age; `/analytics/decision` for the seeded 2,000-resample employee-cluster intervals and SCALE/ITERATE/STOP rules; and `/analytics/shadow-report` for classifier hold-out precision by band. These outputs are synthetic diagnostics, not evidence of treatment impact.
+
 ## Milestones
 
 1. Schema and assignment/intake events: implemented.
@@ -83,7 +85,7 @@ Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`
 3. Arm-specific human approvals: implemented.
 4. Shared masked text, deterministic noisy examples, calibrated stratified hold-out, shadow report, and shadow-mode toggle: implemented.
 5. 3,500-ticket baseline seed matching the deck with equal treatment/control outcomes, category misroutes, lognormal resolution tails, approval samples, CSAT, reopen and repeat-contact data: implemented.
-6. Full analytics, cluster-bootstrap statistics, and go/stop rules: pending.
+6. Five-bucket/per-arm analytics, employee-cluster bootstrap intervals, and go/stop rules: implemented and tested; seeded baseline is not treatment-effect evidence.
 7. P75/P90 stuck-ticket flags and escalation: pending.
 8. Intake timing, CSAT, reopen, and repeat-contact UI: pending.
 9. Impact calculator: pending.

@@ -349,6 +349,16 @@ def test_analyst_and_admin_views_are_protected_and_threshold_changes_audited(cli
     assert report.status_code == 200
     assert report.json()["synthetic"] is True
     assert report.json()["total_tickets"] == 1
+    treatment_metrics = report.json()["by_arm"]["treatment"]
+    assert treatment_metrics["first_assignment_wait_mean_hours"] is None
+    assert "approval_wait_mean_hours" in treatment_metrics
+    assert "intake_abandonment_rate" in treatment_metrics
+    decision = client.get("/analytics/decision", headers=analyst_headers)
+    assert decision.status_code == 200
+    assert decision.json()["verdict"] == "STOP"
+    assert decision.json()["synthetic"] is True
+    assert decision.json()["resolution_mean_difference_ci"]["resamples"] == 2000
+    assert "experience_guardrail" in decision.json()["rules"]
     assert client.get("/admin/thresholds", headers=analyst_headers).status_code == 403
 
     defaults = client.get("/admin/thresholds", headers=admin_headers)

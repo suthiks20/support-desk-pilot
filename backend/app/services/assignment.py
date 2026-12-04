@@ -1,6 +1,7 @@
 """Assignment history and routing outcome helpers."""
 
 from datetime import datetime, timezone
+from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
@@ -81,33 +82,60 @@ def is_real_team(team: str | None) -> bool:
     return bool(team and team.strip().casefold() not in TRIAGE_TEAM_NAMES)
 
 
-def first_resolver_assignment(db: Session, ticket: Ticket) -> AssignmentHistory | None:
+def ticket_assignments(
+    db: Session,
+    ticket: Ticket,
+    assignments: Sequence[AssignmentHistory] | None = None,
+) -> list[AssignmentHistory]:
+    """Return a ticket's ordered assignment history, using a supplied cache when present."""
+
+    if assignments is not None:
+        return list(assignments)
+    return (
+        db.query(AssignmentHistory)
+        .filter(AssignmentHistory.ticket_id == ticket.id)
+        .order_by(AssignmentHistory.assigned_at.asc(), AssignmentHistory.id.asc())
+        .all()
+    )
+
+
+def first_resolver_assignment(
+    db: Session,
+    ticket: Ticket,
+    assignments: Sequence[AssignmentHistory] | None = None,
+) -> AssignmentHistory | None:
     """Return the earliest assignment to a real resolver team."""
 
     return next(
         (
             assignment
-            for assignment in db.query(AssignmentHistory)
-            .filter(AssignmentHistory.ticket_id == ticket.id)
-            .order_by(AssignmentHistory.assigned_at.asc(), AssignmentHistory.id.asc())
+            for assignment in ticket_assignments(db, ticket, assignments)
             if is_real_team(assignment.team)
         ),
         None,
     )
 
 
-def misroute_status(db: Session, ticket: Ticket) -> bool | None:
+def misroute_status(
+    db: Session,
+    ticket: Ticket,
+    assignments: Sequence[AssignmentHistory] | None = None,
+) -> bool | None:
     """Compare first real-team assignment with fixed_by_team; None means unlabeled."""
 
     if not ticket.fixed_by_team:
         return None
-    first_assignment = first_resolver_assignment(db, ticket)
+    first_assignment = first_resolver_assignment(db, ticket, assignments)
     if first_assignment is None:
         return None
     return first_assignment.team != ticket.fixed_by_team
 
 
-def ttfca_hours(db: Session, ticket: Ticket) -> float | None:
+def ttfca_hours(
+    db: Session,
+    ticket: Ticket,
+    assignments: Sequence[AssignmentHistory] | None = None,
+) -> float | None:
     """Return hours until the first assignment to the eventual fixing team."""
 
     if not ticket.fixed_by_team:
@@ -115,9 +143,7 @@ def ttfca_hours(db: Session, ticket: Ticket) -> float | None:
     assignment = next(
         (
             item
-            for item in db.query(AssignmentHistory)
-            .filter(AssignmentHistory.ticket_id == ticket.id)
-            .order_by(AssignmentHistory.assigned_at.asc(), AssignmentHistory.id.asc())
+            for item in ticket_assignments(db, ticket, assignments)
             if is_real_team(item.team) and item.team == ticket.fixed_by_team
         ),
         None,
@@ -127,13 +153,17 @@ def ttfca_hours(db: Session, ticket: Ticket) -> float | None:
     return max(0.0, (_utc(assignment.assigned_at) - _utc(ticket.created_at)).total_seconds() / 3600)
 
 
-def wrong_queue_hours(db: Session, ticket: Ticket) -> float | None:
+def wrong_queue_hours(
+    db: Session,
+    ticket: Ticket,
+    assignments: Sequence[AssignmentHistory] | None = None,
+) -> float | None:
     """Sum assignment time spent in real teams other than the team that fixed it."""
 
     if not ticket.fixed_by_team:
         return None
     total_seconds = 0.0
-    for assignment in db.query(AssignmentHistory).filter(AssignmentHistory.ticket_id == ticket.id):
+    for assignment in ticket_assignments(db, ticket, assignments):
         if not is_real_team(assignment.team) or assignment.team == ticket.fixed_by_team:
             continue
         end = assignment.ended_at or ticket.closed_at

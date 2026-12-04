@@ -118,6 +118,13 @@ describe("employee ticket portal", () => {
     render(<AnalystAdminPanel
       role="analyst"
       summary={null}
+      decision={{
+        verdict: "SCALE",
+        rules: { primary_resolution: true, primary_misroute: true, reopen_guardrail: true },
+        failed_rules: [],
+        resolution_mean_difference_ci: { estimate: -3, lower: -5, upper: -1 },
+        reopen_difference_ci: { estimate: 0.01, lower: -0.01, upper: 0.02 },
+      }}
       shadowReport={{
         label: "Shadow-mode estimate on synthetic data",
         holdout_size: 720,
@@ -135,6 +142,8 @@ describe("employee ticket portal", () => {
       onSaveThresholds={() => {}}
     />);
     expect(screen.getByText("Synthetic data - no real accuracy or effect is claimed")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "SCALE" })).toBeInTheDocument();
+    expect(screen.getByText("Pass · primary resolution")).toBeInTheDocument();
     expect(screen.getByText("Pass · target 90%")).toBeInTheDocument();
     expect(screen.getAllByText("Pass · target 75%")).toHaveLength(1);
   });
@@ -145,6 +154,7 @@ describe("employee ticket portal", () => {
     render(<AnalystAdminPanel
       role="admin"
       summary={null}
+      decision={null}
       shadowReport={null}
       thresholds={{ high_threshold: 0.9, medium_threshold: 0.75, shadow_mode: true }}
       auditEvents={[]}

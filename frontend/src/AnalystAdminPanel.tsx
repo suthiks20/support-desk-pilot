@@ -1,4 +1,7 @@
 import { CircleAlert } from "lucide-react";
+import { lazy, Suspense } from "react";
+
+const TimeBucketChart = lazy(() => import("./TimeBucketChart"));
 
 export type ArmMetrics = {
   tickets: number;
@@ -8,6 +11,22 @@ export type ArmMetrics = {
   misroute_rate: number | null;
   auto_routed_share: number;
   override_rate: number;
+  p75_resolution_hours: number | null;
+  ttfca_mean_hours: number | null;
+  ttfca_median_hours: number | null;
+  first_assignment_wait_mean_hours: number | null;
+  wrong_queue_time_mean_hours: number | null;
+  approval_wait_mean_hours: number | null;
+  idle_time_mean_hours: number | null;
+  active_work_mean_hours: number | null;
+  triage_queue_size: number;
+  triage_queue_age_minutes: number;
+  csat_mean: number | null;
+  csat_response_rate: number;
+  reopen_rate: number;
+  repeat_contact_rate: number;
+  intake_mean_minutes: number | null;
+  intake_abandonment_rate: number;
 };
 
 export type Summary = {
@@ -22,6 +41,13 @@ export type Thresholds = { high_threshold: number; medium_threshold: number; sha
 export type AuditEvent = { id: number; actor_username: string | null; event_type: string; entity_type: string; entity_id: string; created_at: string };
 export type ShadowBand = { share: number; holdout_precision: number | null; minimum_precision: number | null; passes: boolean | null };
 export type ShadowReport = { label: string; holdout_size: number; overall_accuracy: number; bands: Record<string, ShadowBand> };
+export type Decision = {
+  verdict: "SCALE" | "ITERATE" | "STOP";
+  rules: Record<string, boolean>;
+  failed_rules: string[];
+  resolution_mean_difference_ci: { estimate: number | null; lower: number | null; upper: number | null };
+  reopen_difference_ci: { estimate: number | null; lower: number | null; upper: number | null };
+};
 
 function formatRate(rate: number | null) {
   return rate === null ? "No closed tickets" : `${(rate * 100).toFixed(1)}%`;
@@ -36,6 +62,7 @@ export default function AnalystAdminPanel({
   busy,
   onThresholdChange,
   onSaveThresholds,
+  decision,
 }: {
   role: "analyst" | "admin";
   summary: Summary | null;
@@ -45,6 +72,7 @@ export default function AnalystAdminPanel({
   busy: boolean;
   onThresholdChange: (value: Thresholds) => void;
   onSaveThresholds: () => void;
+  decision: Decision | null;
 }) {
   return (
     <div>
@@ -57,11 +85,31 @@ export default function AnalystAdminPanel({
         </div>
         <div className="overflow-x-auto rounded-lg border border-[#dce3dc]">
           <table className="w-full min-w-[620px] text-left text-sm">
-            <thead className="bg-[#f3f5f2] text-xs text-[#647168]"><tr><th className="px-3 py-2">Experiment arm</th><th className="px-3 py-2">Tickets</th><th className="px-3 py-2">Mean / median</th><th className="px-3 py-2">P90</th><th className="px-3 py-2">Misroute</th><th className="px-3 py-2">Auto / override</th></tr></thead>
-            <tbody>{Object.entries(summary.by_arm).map(([arm, metrics]) => <tr key={arm} className="border-t border-[#edf0ec]"><th className="px-3 py-3 capitalize">{arm}</th><td className="px-3 py-3">{metrics.tickets}</td><td className="px-3 py-3">{metrics.mean_resolution_hours ?? "-"}h / {metrics.median_resolution_hours ?? "-"}h</td><td className="px-3 py-3">{metrics.p90_resolution_hours ?? "-"}h</td><td className="px-3 py-3">{formatRate(metrics.misroute_rate)}</td><td className="px-3 py-3">{formatRate(metrics.auto_routed_share)} / {formatRate(metrics.override_rate)}</td></tr>)}</tbody>
+            <thead className="bg-[#f3f5f2] text-xs text-[#647168]"><tr><th className="px-3 py-2">Arm / tickets</th><th className="px-3 py-2">Median / mean</th><th className="px-3 py-2">P75 / P90</th><th className="px-3 py-2">Misroute</th><th className="px-3 py-2">TTFCA mean / median</th><th className="px-3 py-2">CSAT / response</th><th className="px-3 py-2">Reopen / repeat</th><th className="px-3 py-2">Intake / abandonment</th><th className="px-3 py-2">Auto / override</th></tr></thead>
+            <tbody>{Object.entries(summary.by_arm).map(([arm, metrics]) => <tr key={arm} className="border-t border-[#edf0ec]"><th className="px-3 py-3 capitalize">{arm} · {metrics.tickets}</th><td className="px-3 py-3">{metrics.median_resolution_hours ?? "-"}h / {metrics.mean_resolution_hours ?? "-"}h</td><td className="px-3 py-3">{metrics.p75_resolution_hours ?? "-"}h / {metrics.p90_resolution_hours ?? "-"}h</td><td className="px-3 py-3">{formatRate(metrics.misroute_rate)}</td><td className="px-3 py-3">{metrics.ttfca_mean_hours ?? "-"}h / {metrics.ttfca_median_hours ?? "-"}h</td><td className="px-3 py-3">{metrics.csat_mean ?? "-"} / {formatRate(metrics.csat_response_rate)}</td><td className="px-3 py-3">{formatRate(metrics.reopen_rate)} / {formatRate(metrics.repeat_contact_rate)}</td><td className="px-3 py-3">{metrics.intake_mean_minutes ?? "-"}m / {formatRate(metrics.intake_abandonment_rate)}</td><td className="px-3 py-3">{formatRate(metrics.auto_routed_share)} / {formatRate(metrics.override_rate)}</td></tr>)}</tbody>
           </table>
         </div>
+        <h3 className="mt-6 font-semibold">Mean time by bucket</h3>
+        <Suspense fallback={<p className="mt-2 text-sm text-[#778078]">Loading time buckets...</p>}>
+          <TimeBucketChart data={Object.entries(summary.by_arm).map(([arm, metrics]) => ({
+              arm,
+              firstAssignment: metrics.first_assignment_wait_mean_hours ?? 0,
+              wrongQueue: metrics.wrong_queue_time_mean_hours ?? 0,
+              approval: metrics.approval_wait_mean_hours ?? 0,
+              idle: metrics.idle_time_mean_hours ?? 0,
+              active: metrics.active_work_mean_hours ?? 0,
+            }))} />
+        </Suspense>
       </>}
+      {decision && <section className="mt-6 rounded-lg border border-[#dce3dc] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-[#778078]">Pilot decision · synthetic rules</p><h3 className="mt-1 text-xl font-semibold">{decision.verdict}</h3></div>
+          <p className="text-sm text-[#647168]">Mean difference 95% cluster CI: {decision.resolution_mean_difference_ci.lower?.toFixed(2) ?? "-"}h to {decision.resolution_mean_difference_ci.upper?.toFixed(2) ?? "-"}h</p>
+        </div>
+        <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+          {Object.entries(decision.rules).map(([rule, passed]) => <li key={rule} className={`rounded-md px-3 py-2 ${passed ? "bg-[#edf3ee] text-[#245640]" : "bg-[#f3f5f2] text-[#647168]"}`}>{passed ? "Pass" : "Not met"} · {rule.replaceAll("_", " ")}</li>)}
+        </ul>
+      </section>}
       {shadowReport && <div className="mt-6 border-t border-[#edf0ec] pt-5">
         <h3 className="font-semibold">Classifier shadow report</h3>
         <p className="mt-1 text-xs text-[#778078]">{shadowReport.label} · hold-out n={shadowReport.holdout_size} · accuracy {(shadowReport.overall_accuracy * 100).toFixed(1)}%</p>

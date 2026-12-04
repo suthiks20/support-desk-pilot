@@ -188,10 +188,26 @@ class ArmMetrics(BaseModel):
     tickets: int
     mean_resolution_hours: float | None
     median_resolution_hours: float | None
+    p75_resolution_hours: float | None
     p90_resolution_hours: float | None
     misroute_rate: float | None
+    ttfca_mean_hours: float | None
+    ttfca_median_hours: float | None
+    first_assignment_wait_mean_hours: float | None
+    wrong_queue_time_mean_hours: float | None
+    approval_wait_mean_hours: float | None
+    idle_time_mean_hours: float | None
+    active_work_mean_hours: float | None
     auto_routed_share: float
     override_rate: float
+    triage_queue_size: int
+    triage_queue_age_minutes: int
+    csat_mean: float | None
+    csat_response_rate: float
+    reopen_rate: float
+    repeat_contact_rate: float
+    intake_mean_minutes: float | None
+    intake_abandonment_rate: float
 
 
 class AnalystSummary(BaseModel):
@@ -203,3 +219,16 @@ class AnalystSummary(BaseModel):
     open_triage: int
     triage_age_minutes: int
     by_arm: dict[str, ArmMetrics]
+
+
+class DecisionReport(BaseModel):
+    """Synthetic-only pilot decision and the rules that drove the verdict."""
+
+    verdict: str
+    rules: dict[str, bool]
+    failed_rules: list[str]
+    resolution_mean_difference_ci: dict[str, float | int | None]
+    reopen_difference_ci: dict[str, float | int | None]
+    reopen_difference: float | None
+    synthetic: bool = True
+    label: str = "Synthetic data - no real accuracy or effect is claimed"
