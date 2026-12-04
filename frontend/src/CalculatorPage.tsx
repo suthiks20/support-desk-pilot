@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiRequest } from "./api";
 
 type ScenarioName = "conservative" | "planning" | "optimistic";
 type Components = {
@@ -56,12 +57,7 @@ export default function CalculatorPage({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     let active = true;
-    fetch("/calculator")
-      .then(async (response) => {
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.detail ?? "Could not load calculator assumptions.");
-        return body as CalculatorData;
-      })
+    apiRequest<CalculatorData>("/calculator")
       .then((body) => {
         if (!active) return;
         setData(body);
@@ -105,10 +101,8 @@ export default function CalculatorPage({ onBack }: { onBack: () => void }) {
       target_hours: String(targetHours),
     });
     try {
-      const response = await fetch(`/calculator?${params.toString()}`);
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.detail ?? "Could not calculate the estimate.");
-      setData(body as CalculatorData);
+      const body = await apiRequest<CalculatorData>(`/calculator?${params.toString()}`);
+      setData(body);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not calculate the estimate.");
     } finally {

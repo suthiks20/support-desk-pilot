@@ -1,10 +1,7 @@
 import { useEffect, useState } from "react";
 import { LogOut, RefreshCw, Send } from "lucide-react";
-
-type EmployeeSession = {
-  access_token: string;
-  user: { display_name: string; experiment_arm?: string | null };
-};
+import { apiRequest } from "./api";
+import type { Session } from "./types";
 
 type PilotTicket = {
   id: number;
@@ -24,25 +21,11 @@ type PilotTicket = {
 
 type IntakeStart = { event_id: number; experiment_arm: string };
 
-async function request<T>(session: EmployeeSession, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      Authorization: `Bearer ${session.access_token}`,
-      ...init?.headers,
-    },
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail ?? "The requested operation failed.");
-  return data as T;
-}
-
 export default function EmployeePortal({
   session,
   onSignOut,
 }: {
-  session: EmployeeSession;
+  session: Session;
   onSignOut: () => void;
 }) {
   const [tickets, setTickets] = useState<PilotTicket[]>([]);
@@ -60,7 +43,7 @@ export default function EmployeePortal({
     let active = true;
     async function startIntake() {
       try {
-        const event = await request<IntakeStart>(session, "/intake/start", { method: "POST" });
+        const event = await apiRequest<IntakeStart>("/intake/start", { method: "POST" }, session.access_token);
         if (event.experiment_arm !== session.user.experiment_arm) {
           throw new Error("The intake session does not match your assigned pilot arm.");
         }
@@ -77,7 +60,7 @@ export default function EmployeePortal({
     let active = true;
     async function refreshTickets() {
       try {
-        const data = await request<PilotTicket[]>(session, "/tickets");
+        const data = await apiRequest<PilotTicket[]>("/tickets", {}, session.access_token);
         if (active) {
           setTickets(data);
           setTicketError("");
@@ -95,7 +78,7 @@ export default function EmployeePortal({
   }, [session, refreshKey]);
 
   async function beginNextIntake() {
-    const event = await request<IntakeStart>(session, "/intake/start", { method: "POST" });
+    const event = await apiRequest<IntakeStart>("/intake/start", { method: "POST" }, session.access_token);
     if (event.experiment_arm !== session.user.experiment_arm) {
       throw new Error("The intake session does not match your assigned pilot arm.");
     }
@@ -127,10 +110,10 @@ export default function EmployeePortal({
     setTicketError("");
     setTicketMessage("");
     try {
-      const ticket = await request<PilotTicket>(session, "/tickets", {
+      const ticket = await apiRequest<PilotTicket>("/tickets", {
         method: "POST",
         body: JSON.stringify(payload),
-      });
+      }, session.access_token);
       setTickets((current) => [ticket, ...current.filter((item) => item.id !== ticket.id)]);
       setTicketMessage(`Ticket #${ticket.id} was submitted.`);
       setCategory("Other / unclear");
@@ -155,13 +138,13 @@ export default function EmployeePortal({
     setTicketMessage("");
     try {
       if (action === "csat") {
-        await request(session, `/tickets/${ticketId}/csat`, {
+        await apiRequest(`/tickets/${ticketId}/csat`, {
           method: "POST",
           body: JSON.stringify({ score: csatScores[ticketId] ?? 4 }),
-        });
+        }, session.access_token);
         setTicketMessage(`Thanks for rating ticket #${ticketId}.`);
       } else {
-        await request(session, `/tickets/${ticketId}/reopen`, { method: "POST" });
+        await apiRequest(`/tickets/${ticketId}/reopen`, { method: "POST" }, session.access_token);
         setTicketMessage(`Ticket #${ticketId} was reopened.`);
       }
       setRefreshKey((key) => key + 1);

@@ -40,7 +40,7 @@ Requirements: Python 3.11+ and Node.js 20+.
    npm run dev
    ```
 
-4. Sign in with any seeded role below. All demo accounts use the `SUPPORT_DESK_DEMO_PASSWORD` configured above. Team resolvers are named `resolver_<team_name_with_underscores>`.
+4. Sign in with any seeded role below. All demo accounts use the `SUPPORT_DESK_DEMO_PASSWORD` configured above. Team resolvers are named `resolver_<team_name_with_underscores>`. Set frontend `VITE_API_BASE` to an API origin when the frontend and backend are hosted separately; it defaults to relative URLs.
 
 Schema changes use `Base.metadata.create_all` without Alembic. `create_all` creates missing tables but does not migrate columns on an existing SQLite file. For this schema update, point `SUPPORT_DESK_DATABASE_URL` at a fresh development database, then run `python -m app.seed`; back up any local data before replacing an existing database.
 
@@ -89,7 +89,7 @@ Analyst endpoints include `/analytics/summary` for per-arm percentiles, TTFCA, t
 7. P75/P90 stuck-ticket flags, one-time escalation audit, and admin overrides: implemented.
 8. Intake timing, CSAT, reopen, and repeat-contact UI: implemented; abandonment uses the 30-minute threshold.
 9. Impact calculator: implemented with deck-calibrated scenario estimates, overlap sensitivity, and sliders.
-10. Frontend page/API decomposition and decision/calculator views: partial; role workspaces are working.
+10. Frontend page/API decomposition, configurable API base, role queues, decision panel, and calculator: implemented.
 11. Startup seeding, CORS, and deployment configuration: pending.
 12. Full slide-to-screen documentation and end-to-end smoke script: pending.
 

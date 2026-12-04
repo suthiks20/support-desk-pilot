@@ -8,6 +8,7 @@ export default defineConfig({
     proxy: {
       "/auth": "http://localhost:8000",
       "/health": "http://localhost:8000",
+      "/intake": "http://localhost:8000",
       "/tickets": "http://localhost:8000",
       "/staff": "http://localhost:8000",
       "/approvals": "http://localhost:8000",

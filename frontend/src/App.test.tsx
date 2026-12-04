@@ -215,7 +215,7 @@ describe("employee ticket portal", () => {
     expect(screen.getByText("0%: 17.02h")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Overlap adjustment"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Calculate estimate" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("overlap_percent=0")));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("overlap_percent=0"))).toBe(true));
     expect(await screen.findByText("17.02h")).toBeInTheDocument();
   });
 

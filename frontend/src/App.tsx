@@ -3,11 +3,8 @@ import { ArrowUpRight, CircleCheck, LifeBuoy, LockKeyhole } from "lucide-react";
 import CalculatorPage from "./CalculatorPage";
 import EmployeePortal from "./EmployeePortal";
 import StaffWorkspace from "./StaffWorkspace";
-
-type Session = {
-  access_token: string;
-  user: { display_name: string; role: string; team?: string | null; experiment_arm?: string | null };
-};
+import { apiRequest } from "./api";
+import type { Session } from "./types";
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -21,15 +18,13 @@ export default function App() {
     setError("");
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch("/auth/login", {
+      const newSession = await apiRequest<Session>("/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: form.get("username"), password: form.get("password") }),
       });
-      if (!response.ok) throw new Error("Sign-in failed. Check your username and password.");
-      setSession((await response.json()) as Session);
+      setSession(newSession);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to sign in.");
+      setError(reason instanceof Error ? "Sign-in failed. Check your username and password." : "Unable to sign in.");
     } finally {
       setBusy(false);
     }
