@@ -62,6 +62,10 @@ Open `http://127.0.0.1:5173` and sign in with `demo_employee` and the configured
 
 For API exploration, open `http://127.0.0.1:8000/docs`. `POST /auth/login` returns a bearer token; authorize with it to try `GET /tickets` or create a ticket with `POST /tickets`.
 
+## Baseline seed
+
+`python -m app.seed` refuses to overwrite a non-empty database. On a fresh database it creates 3,500 synthetic baseline tickets, records assignment/intake/approval history, and prints counts, means, and misroutes by arm/category. Targets: Other / unclear 1,900 tickets at 26h and 46% misroute; VPN access 1,600 at 20h and 32%; overall 23.26h and 39.6% misroute. Treatment and control have the same baseline outcomes by design; this seed is not pilot-effect evidence.
+
 ## Staff workflows
 
 - `triage_agent`: review low-confidence/sensitive tickets, record first touch, and assign a resolving team.
@@ -78,7 +82,7 @@ Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`
 2. Category-only control routing and resolver hand-offs: implemented.
 3. Arm-specific human approvals: implemented.
 4. Shared masked text, deterministic noisy examples, calibrated stratified hold-out, shadow report, and shadow-mode toggle: implemented.
-5. Baseline seed matching the deck with arm balance and time buckets: pending.
+5. 3,500-ticket baseline seed matching the deck with equal treatment/control outcomes, category misroutes, lognormal resolution tails, approval samples, CSAT, reopen and repeat-contact data: implemented.
 6. Full analytics, cluster-bootstrap statistics, and go/stop rules: pending.
 7. P75/P90 stuck-ticket flags and escalation: pending.
 8. Intake timing, CSAT, reopen, and repeat-contact UI: pending.

@@ -142,12 +142,18 @@ OTHER_TEAM_WEIGHTS = (0.20, 0.18, 0.18, 0.16, 0.10, 0.10, 0.08)
 VPN_TEAM_WEIGHTS = (0.68, 0.12, 0.06, 0.03, 0.04, 0.03, 0.04)
 
 
-def generate_synthetic_request(randomizer: random.Random) -> tuple[str, str, str, str, str, str]:
+def generate_synthetic_request(
+    randomizer: random.Random,
+    category: str | None = None,
+    true_team: str | None = None,
+) -> tuple[str, str, str, str, str, str]:
     """Return category, true team, title, need, affected, and noisy description."""
 
-    category = "VPN access" if randomizer.random() < 0.46 else "Other / unclear"
+    category = category or ("VPN access" if randomizer.random() < 0.46 else "Other / unclear")
     weights = VPN_TEAM_WEIGHTS if category == "VPN access" else OTHER_TEAM_WEIGHTS
-    team = randomizer.choices(TEAMS, weights=weights, k=1)[0]
+    team = true_team or randomizer.choices(TEAMS, weights=weights, k=1)[0]
+    if category not in {"Other / unclear", "VPN access"} or team not in TEAMS:
+        raise ValueError("Synthetic examples require a supported category and resolver team")
     vague = randomizer.random() < 0.25
     if vague:
         need = randomizer.choice(VAGUE_PHRASES)

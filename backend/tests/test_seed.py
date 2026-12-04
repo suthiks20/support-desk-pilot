@@ -7,10 +7,10 @@ from app.seed import TEAMS, populate_database, stable_arm
 def test_seed_creates_synthetic_tickets_and_all_roles(db_session):
     """Seed rows cover every team, role, and synthetic-data marker."""
 
-    populate_database(db_session, "local-test-password", ticket_count=70)
+    populate_database(db_session, "local-test-password", ticket_count=350)
     tickets = db_session.query(Ticket).all()
     users = db_session.query(User).all()
-    assert len(tickets) == 70
+    assert len(tickets) == 350
     assert all(ticket.synthetic for ticket in tickets)
     assert {ticket.closing_team for ticket in tickets} == set(TEAMS)
     assert {user.role for user in users} >= {"employee", "triage_agent", "approver", "resolver", "analyst", "admin"}
