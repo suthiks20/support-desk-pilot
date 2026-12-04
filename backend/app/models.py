@@ -105,3 +105,15 @@ class AuditLog(Base):
     entity_id: Mapped[str] = mapped_column(String(80))
     details_json: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RoutingSettings(Base):
+    """Admin-managed confidence thresholds used by future treatment routes."""
+
+    __tablename__ = "routing_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    high_threshold: Mapped[float] = mapped_column(Float, default=0.90)
+    medium_threshold: Mapped[float] = mapped_column(Float, default=0.75)
+    updated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

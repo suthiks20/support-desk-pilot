@@ -1,0 +1,235 @@
+"""Integration tests for staff roles, permissions, and privileged approval safety."""
+
+from datetime import datetime, timezone
+
+from app.models import ApprovalRequest, AuditLog, Ticket, User
+from app.security import hash_password
+
+
+def create_user(db_session, username: str, role: str, team: str | None = None) -> User:
+    """Insert a user with test credentials and an optional resolver team."""
+
+    user = User(
+        username=username,
+        employee_id=f"ROLE-{username}",
+        display_name=f"Synthetic {username}",
+        role=role,
+        team=team,
+        password_hash=hash_password("role-test-password"),
+    )
+    db_session.add(user)
+    db_session.commit()
+    return user
+
+
+def login_headers(client, username: str) -> dict[str, str]:
+    """Log in and return authorization headers for an existing test user."""
+
+    response = client.post("/auth/login", json={"username": username, "password": "role-test-password"})
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def create_ticket(db_session, employee: User, status_value: str = "triage", team: str | None = None, band: str = "low") -> Ticket:
+    """Create a synthetic ticket fixture for staff workflows."""
+
+    now = datetime.now(timezone.utc)
+    ticket = Ticket(
+        employee_user_id=employee.id,
+        category="Other / unclear",
+        title="Synthetic test request",
+        description="The sample application is not working.",
+        experiment_arm="treatment",
+        status=status_value,
+        resolving_team=team,
+        first_resolver_team=team,
+        confidence=0.68,
+        confidence_band=band,
+        synthetic=True,
+        created_at=now,
+        updated_at=now,
+    )
+    db_session.add(ticket)
+    db_session.commit()
+    return ticket
+
+
+def test_all_staff_roles_can_log_in_and_receive_their_role(client, db_session):
+    """JWT login returns each of the requested staff roles unchanged."""
+
+    role_usernames = {
+        "triage_agent": "triage_login",
+        "approver": "approver_login",
+        "resolver": "resolver_login",
+        "analyst": "analyst_login",
+        "admin": "admin_login",
+    }
+    for role, username in role_usernames.items():
+        create_user(db_session, username, role)
+        response = client.post("/auth/login", json={"username": username, "password": "role-test-password"})
+        assert response.status_code == 200
+        assert response.json()["user"]["role"] == role
+        profile = client.get("/auth/me", headers={"Authorization": f"Bearer {response.json()['access_token']}"})
+        assert profile.status_code == 200
+        assert profile.json()["role"] == role
+
+
+def test_triage_agent_first_touch_and_human_route(client, db_session):
+    """Triage queue is role-protected and human routing assigns a resolving team."""
+
+    employee = create_user(db_session, "triage_employee", "employee")
+    triage_user = create_user(db_session, "triage_worker", "triage_agent")
+    ticket = create_ticket(db_session, employee)
+    employee_headers = login_headers(client, "triage_employee")
+    triage_headers = login_headers(client, "triage_worker")
+
+    assert client.get("/staff/triage/queue", headers=employee_headers).status_code == 403
+    queue = client.get("/staff/triage/queue", headers=triage_headers)
+    assert queue.status_code == 200
+    assert queue.json()[0]["id"] == ticket.id
+    assert queue.json()[0]["first_touch_alert"] is False
+
+    touched = client.post(f"/staff/triage/tickets/{ticket.id}/first-touch", headers=triage_headers)
+    assert touched.status_code == 200
+    assert touched.json()["first_touch_at"] is not None
+
+    routed = client.post(
+        f"/staff/triage/tickets/{ticket.id}/route",
+        json={"team": "Identity and Access"},
+        headers=triage_headers,
+    )
+    assert routed.status_code == 200
+    assert routed.json()["assigned_team"] == "Identity and Access"
+    assert routed.json()["first_resolver_team"] == "Identity and Access"
+    assert routed.json()["status"] == "assigned"
+    assert db_session.query(AuditLog).filter_by(event_type="triage_route").count() == 1
+
+
+def test_resolver_closes_ticket_and_closing_team_is_ground_truth(client, db_session):
+    """Only the assigned resolver team can work and close, setting closing_team."""
+
+    employee = create_user(db_session, "resolver_employee", "employee")
+    resolver = create_user(db_session, "identity_resolver", "resolver", "Identity and Access")
+    other_resolver = create_user(db_session, "network_resolver", "resolver", "Network Access")
+    ticket = create_ticket(db_session, employee, "assigned", "Identity and Access", "high")
+    resolver_headers = login_headers(client, resolver.username)
+    other_headers = login_headers(client, other_resolver.username)
+
+    assert client.get("/staff/resolver/queue", headers=other_headers).json() == []
+    assert client.post(f"/staff/resolver/tickets/{ticket.id}/start", headers=other_headers).status_code == 403
+    started = client.post(f"/staff/resolver/tickets/{ticket.id}/start", headers=resolver_headers)
+    assert started.status_code == 200
+    assert started.json()["status"] == "in_progress"
+
+    closed = client.post(
+        f"/staff/resolver/tickets/{ticket.id}/close",
+        json={"resolution_code": "fixed", "note": "Restored the synthetic test service."},
+        headers=resolver_headers,
+    )
+    assert closed.status_code == 200
+    assert closed.json()["status"] == "closed"
+    assert closed.json()["closing_team"] == "Identity and Access"
+
+
+def test_privileged_ticket_requires_human_approval_and_never_grants_access(client, db_session):
+    """Access grants create a pending request; resolver cannot decide it or close it pending."""
+
+    employee = create_user(db_session, "access_employee", "employee")
+    approver = create_user(db_session, "human_approver", "approver")
+    resolver = create_user(db_session, "access_resolver", "resolver", "Network Access")
+    employee_headers = login_headers(client, employee.username)
+
+    response = client.post(
+        "/tickets",
+        json={
+            "category": "VPN access",
+            "title": "Please grant access to the VPN",
+            "description": "Please grant access so I can connect to internal systems.",
+            "need_answer": "VPN access",
+            "affected_answer": "My account",
+            "blocked_answer": "yes",
+        },
+        headers=employee_headers,
+    )
+    assert response.status_code == 201
+    ticket_id = response.json()["id"]
+    assert response.json()["approval_status"] == "pending"
+    approval = db_session.query(ApprovalRequest).filter_by(ticket_id=ticket_id).one()
+    assert approval.action_type == "access_grant"
+    assert approval.status == "pending"
+
+    if response.json()["status"] == "triage":
+        create_user(db_session, "access_triage", "triage_agent")
+        triage_headers = login_headers(client, "access_triage")
+        routed = client.post(
+            f"/staff/triage/tickets/{ticket_id}/route",
+            json={"team": "Network Access"},
+            headers=triage_headers,
+        )
+        assert routed.status_code == 200
+
+    resolver_headers = login_headers(client, resolver.username)
+    assert client.get("/approvals", headers=resolver_headers).status_code == 403
+    assert client.post(
+        f"/approvals/{approval.id}/decision",
+        json={"decision": "approve", "note": "Not an approver."},
+        headers=resolver_headers,
+    ).status_code == 403
+    assert client.post(
+        f"/staff/resolver/tickets/{ticket_id}/close",
+        json={"resolution_code": "fixed", "note": "Attempt while approval is pending."},
+        headers=resolver_headers,
+    ).status_code == 409
+
+    approver_headers = login_headers(client, approver.username)
+    queue = client.get("/approvals", headers=approver_headers)
+    assert queue.status_code == 200
+    assert queue.json()[0]["action_type"] == "access_grant"
+    decision = client.post(
+        f"/approvals/{approval.id}/decision",
+        json={"decision": "approve", "note": "Approved by human for the synthetic test."},
+        headers=approver_headers,
+    )
+    assert decision.status_code == 200
+    assert decision.json()["status"] == "approved"
+
+    db_session.refresh(approval)
+    db_session.refresh(db_session.get(Ticket, ticket_id))
+    persisted_ticket = db_session.get(Ticket, ticket_id)
+    assert approval.decided_by_user_id == approver.id
+    assert persisted_ticket is not None
+    assert persisted_ticket.closed_at is None
+    assert persisted_ticket.status != "closed"
+    assert db_session.query(AuditLog).filter_by(event_type="approval_decision").count() == 1
+
+
+def test_analyst_and_admin_views_are_protected_and_threshold_changes_audited(client, db_session):
+    """Analysts can see synthetic comparisons; only admins can change routing gates."""
+
+    analyst = create_user(db_session, "report_analyst", "analyst")
+    admin = create_user(db_session, "settings_admin", "admin")
+    employee = create_user(db_session, "metrics_employee", "employee")
+    create_ticket(db_session, employee, "triage")
+    analyst_headers = login_headers(client, analyst.username)
+    admin_headers = login_headers(client, admin.username)
+
+    report = client.get("/analytics/summary", headers=analyst_headers)
+    assert report.status_code == 200
+    assert report.json()["synthetic"] is True
+    assert report.json()["total_tickets"] == 1
+    assert client.get("/admin/thresholds", headers=analyst_headers).status_code == 403
+
+    updated = client.put(
+        "/admin/thresholds",
+        json={"high_threshold": 0.92, "medium_threshold": 0.78},
+        headers=admin_headers,
+    )
+    assert updated.status_code == 200
+    assert updated.json() == {"high_threshold": 0.92, "medium_threshold": 0.78}
+    invalid = client.put(
+        "/admin/thresholds",
+        json={"high_threshold": 0.76, "medium_threshold": 0.80},
+        headers=admin_headers,
+    )
+    assert invalid.status_code == 422
+    assert db_session.query(AuditLog).filter_by(event_type="routing_thresholds_changed").count() == 1

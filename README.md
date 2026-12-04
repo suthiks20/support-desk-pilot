@@ -1,6 +1,6 @@
 # Support Desk Pilot
 
-Support Desk Pilot is a synthetic-data prototype for evaluating employee support routing. It is built in milestones; only the foundation and authentication flow are implemented so far.
+Support Desk Pilot is a local synthetic-data pilot for exercising employee intake and the support workflow across employee, triage, resolver, approver, analyst, and admin roles.
 
 ## Architecture
 
@@ -10,7 +10,8 @@ flowchart LR
   API --> ORM[SQLAlchemy]
   ORM --> DB[(SQLite / Postgres-ready)]
   Seed[Deterministic synthetic seed] --> ORM
-  API -. future routing service .-> ML[TF-IDF + logistic regression]
+   API --> Routing[Rules + confidence gate]
+   Routing --> ML[TF-IDF + logistic regression]
 ```
 
 ## Run locally
@@ -39,19 +40,45 @@ Requirements: Python 3.11+ and Node.js 20+.
    npm run dev
    ```
 
-4. Sign in with `demo_employee`, `demo_triage_agent`, `demo_approver`, `demo_resolver`, `demo_analyst`, or `demo_admin`, using the demo password configured above. Team resolvers are named `resolver_<team_name_with_underscores>`.
+4. Sign in with any seeded role below. All demo accounts use the `SUPPORT_DESK_DEMO_PASSWORD` configured above. Team resolvers are named `resolver_<team_name_with_underscores>`.
+
+| Role | Username |
+|---|---|
+| Employee | `demo_employee` |
+| Triage agent | `demo_triage_agent` |
+| Approver | `demo_approver` |
+| General resolver | `demo_resolver` |
+| Analyst | `demo_analyst` |
+| Admin | `demo_admin` |
+| Team resolver | `resolver_network_access`, `resolver_identity_and_access`, `resolver_endpoint_support`, `resolver_software_packaging`, `resolver_security_operations`, `resolver_hr_systems`, `resolver_finance_apps` |
 
 Run checks from the repository root with `pytest`, and from `frontend` with `npm test` and `npm run build`.
+
+## Raise and track a ticket
+
+Open `http://127.0.0.1:5173` and sign in with `demo_employee` and the configured demo password. The assigned experiment arm is stable for that employee ID. Treatment users see the three intake questions; control users see category-based intake only. Select `Other / unclear` or `VPN access`, enter a short title and description, and submit. The ticket appears in **Your tickets**, with a plain-language status and assigned team. Status refreshes every 15 seconds; use the refresh button to check immediately. Employee ticket data is visible only to its owner.
+
+For API exploration, open `http://127.0.0.1:8000/docs`. `POST /auth/login` returns a bearer token; authorize with it to try `GET /tickets` or create a ticket with `POST /tickets`.
+
+## Staff workflows
+
+- `triage_agent`: review low-confidence/sensitive tickets, record first touch, and assign a resolving team.
+- `resolver`: work the assigned team queue, re-route medium-confidence tickets, and close tickets with a resolution code. The closing team is stored as the ground-truth label.
+- `approver`: approve or reject pending privileged/ambiguous requests. Approval is only a human decision; the app has no access-provisioning operation.
+- `analyst`: compare synthetic treatment/control counts, resolution time, misroute rate, and routing/override shares.
+- `admin`: view the analyst summary and audit events, and change confidence gates for new tickets.
+
+Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`. All protected routes require a JWT and enforce roles server-side.
 
 ## Milestones
 
 1. Project skeleton, JWT auth, database models, and synthetic seed: implemented.
-2. Ticket creation, experiment assignment, routing rules and classifier: pending.
-3. Human approval lane and privileged-action safety tests: pending.
-4. Resolver and triage queues, stuck-ticket alarms: pending.
-5. Analyst dashboard and shadow-mode report: pending.
-6. Impact calculator, audit log workflow, Docker, deployment instructions: pending.
+2. Employee ticket creation, stable experiment assignment, initial routing rules and synthetic classifier: implemented.
+3. Human approval lane and privileged-action safety tests: implemented.
+4. Resolver and triage queues, first-touch alerts, and team routing: implemented; configurable stuck-ticket escalation remains pending.
+5. Basic analyst treatment/control summary: implemented; full time-bucket and shadow-prediction breakdown remains pending.
+6. Threshold/audit workflow: implemented; impact calculator, Docker, and deployment hardening remain pending.
 
 ## Limitations
 
-All generated ticket text, users, and outcomes are synthetic. No real accuracy or production impact is claimed; any model evaluation must be labeled **shadow-mode estimate on synthetic data**. This milestone is a prototype foundation, not a production-ready identity or access-management system.
+All generated ticket text, users, and outcomes are synthetic. No real accuracy or production impact is claimed; model results are **shadow-mode estimates on synthetic data**. Tickets do not notify a company support desk or connect to its identity systems. Approving a request does not grant access; any later provisioning would require a separate authorized human/team process. Full stuck-ticket escalation, time-bucket analysis, the impact calculator, Docker, and production deployment hardening are not implemented. Use synthetic examples only and never enter live employee data.

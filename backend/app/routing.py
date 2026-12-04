@@ -4,12 +4,23 @@ import re
 from dataclasses import dataclass
 
 from app.classifier import predict_team
+from app.models import RoutingSettings
+from sqlalchemy.orm import Session
 
 HIGH_CONFIDENCE = 0.90
 MEDIUM_CONFIDENCE = 0.75
 HUMAN_TRIAGE = "Human Triage"
 SENSITIVE_TERMS = re.compile(
     r"\b(?:hr|human resources|harassment|payroll|security incident|phishing|malware|breach|grant access|admin change)\b",
+    re.IGNORECASE,
+)
+ADMIN_CHANGE_TERMS = re.compile(r"\b(?:admin change|admin access|elevat\w+ privilege|sudo access|change admin role)\b", re.IGNORECASE)
+ACCESS_GRANT_TERMS = re.compile(
+    r"\b(?:grant|provide|give|request|need|add me|add user|provision)\b.{0,40}\b(?:access|permission|membership|group|role)\b",
+    re.IGNORECASE,
+)
+KNOWN_SUPPORT_TERMS = re.compile(
+    r"\b(?:error|fail(?:ed|s|ing)?|disconnect\w*|cannot|can't|unable|not working|issue|broken|unavailable|crash\w*|install\w*)\b",
     re.IGNORECASE,
 )
 
@@ -26,7 +37,34 @@ class RouteResult:
     model_version: str | None
 
 
-def route_ticket(category: str, text: str, experiment_arm: str) -> RouteResult:
+def get_confidence_thresholds(db: Session) -> tuple[float, float]:
+    """Read admin thresholds, using the pilot defaults when not yet configured."""
+
+    settings = db.get(RoutingSettings, 1)
+    if settings is None:
+        return HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
+    return settings.high_threshold, settings.medium_threshold
+
+
+def classify_action_type(text: str) -> str:
+    """Conservatively classify privileged intent; ambiguous action stays unknown."""
+
+    if ADMIN_CHANGE_TERMS.search(text):
+        return "admin_change"
+    if ACCESS_GRANT_TERMS.search(text):
+        return "access_grant"
+    if KNOWN_SUPPORT_TERMS.search(text):
+        return "standard_support"
+    return "unknown"
+
+
+def route_ticket(
+    category: str,
+    text: str,
+    experiment_arm: str,
+    high_threshold: float = HIGH_CONFIDENCE,
+    medium_threshold: float = MEDIUM_CONFIDENCE,
+) -> RouteResult:
     """Apply legacy routing for control, then rules and confidence gates for treatment."""
 
     if experiment_arm == "control":
@@ -44,8 +82,8 @@ def route_ticket(category: str, text: str, experiment_arm: str) -> RouteResult:
         return RouteResult(HUMAN_TRIAGE, HUMAN_TRIAGE, None, "low", "model_unavailable", None)
 
     suggested_team, confidence, model_version = prediction
-    if confidence >= HIGH_CONFIDENCE:
+    if confidence >= high_threshold:
         return RouteResult(suggested_team, suggested_team, confidence, "high", "auto_route", model_version)
-    if confidence >= MEDIUM_CONFIDENCE:
+    if confidence >= medium_threshold:
         return RouteResult(suggested_team, suggested_team, confidence, "medium", "flagged_route", model_version)
     return RouteResult(HUMAN_TRIAGE, suggested_team, confidence, "low", "confidence_triage", model_version)

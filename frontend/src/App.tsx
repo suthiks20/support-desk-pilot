@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, CircleCheck, LifeBuoy, LockKeyhole, LogOut, RefreshCw, Send } from "lucide-react";
+import StaffWorkspace from "./StaffWorkspace";
 
 type Session = {
   access_token: string;
-  user: { display_name: string; role: string; experiment_arm?: string | null };
+  user: { display_name: string; role: string; team?: string | null; experiment_arm?: string | null };
 };
 
 type PilotTicket = {
@@ -13,6 +14,7 @@ type PilotTicket = {
   status: string;
   status_message: string;
   experiment_arm: string;
+  approval_status: string | null;
   assigned_team: string | null;
   confidence: number | null;
   confidence_band: string | null;
@@ -32,12 +34,13 @@ export default function App() {
 
   useEffect(() => {
     if (!session || session.user.role !== "employee") return;
+    const accessToken = session.access_token;
     let active = true;
 
     async function refreshTickets() {
       try {
         const response = await fetch("/tickets", {
-          headers: { Authorization: `Bearer ${session.access_token}` },
+          headers: { Authorization: `Bearer ${accessToken}` },
         });
         if (!response.ok) throw new Error("Could not load your tickets.");
         const data = (await response.json()) as PilotTicket[];
@@ -211,6 +214,9 @@ export default function App() {
                         <span className="rounded-full bg-[#edf3ee] px-2 py-1 text-xs font-medium capitalize text-[#245640]">{ticket.status}</span>
                       </div>
                       <p className="mt-2 text-sm text-[#647168]">{ticket.status_message}</p>
+                      {ticket.approval_status === "pending" && <p className="mt-1 text-xs font-medium text-[#8a5b1d]">A human approver must decide this request. No access is granted automatically.</p>}
+                      {ticket.approval_status === "approved" && <p className="mt-1 text-xs text-[#526158]">Human approval recorded. Any required provisioning remains a separate support action.</p>}
+                      {ticket.approval_status === "rejected" && <p className="mt-1 text-xs text-[#a33f35]">The human approver rejected this request.</p>}
                       {ticket.assigned_team && <p className="mt-1 text-xs text-[#778078]">Routed to {ticket.assigned_team}{ticket.confidence_band === "rule" ? " · rule-based route" : ticket.confidence !== null ? ` · synthetic model confidence ${(ticket.confidence * 100).toFixed(0)}%` : ""}</p>}
                     </li>
                   ))}
@@ -219,12 +225,7 @@ export default function App() {
               </div>
             </div>
           ) : session ? (
-            <div className="py-4">
-              <div className="mb-5 grid size-11 place-items-center rounded-full bg-[#e8f2eb] text-[#34714f]"><CircleCheck size={22} /></div>
-              <h2 className="text-2xl font-semibold">Signed in as {session.user.role.replaceAll("_", " ")}</h2>
-              <p className="mt-3 text-sm leading-6 text-[#69756c]">This prototype currently provides employee ticket intake. Resolver, triage, approver, and analyst workspaces are being built in later milestones.</p>
-              <button type="button" onClick={() => setSession(null)} className="mt-6 flex h-10 items-center gap-2 rounded-lg border border-[#d6ded7] px-3 text-sm font-medium text-[#526158] hover:bg-[#f3f5f2]"><LogOut size={16} />Sign out</button>
-            </div>
+            <StaffWorkspace session={session} onSignOut={() => { setSession(null); setTickets([]); }} />
           ) : (
             <>
               <div className="mb-7">

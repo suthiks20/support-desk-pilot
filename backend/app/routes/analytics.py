@@ -1,0 +1,92 @@
+"""Synthetic-only analyst metrics API."""
+
+import math
+from datetime import datetime, timezone
+from statistics import mean, median
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.dependencies import require_roles
+from app.models import RoutingDecision, Ticket, User
+from app.schemas import AnalystSummary, ArmMetrics
+
+router = APIRouter(prefix="/analytics", tags=["analyst reporting"])
+
+
+def _hours(ticket: Ticket) -> float | None:
+    """Return elapsed resolution hours, handling SQLite-naive timestamps."""
+
+    if ticket.closed_at is None:
+        return None
+    start = ticket.created_at.replace(tzinfo=timezone.utc) if ticket.created_at.tzinfo is None else ticket.created_at
+    end = ticket.closed_at.replace(tzinfo=timezone.utc) if ticket.closed_at.tzinfo is None else ticket.closed_at
+    return max(0.0, (end - start).total_seconds() / 3600)
+
+
+def _p90(values: list[float]) -> float | None:
+    """Calculate nearest-rank P90 for a non-empty list."""
+
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(0.9 * len(ordered)) - 1)]
+
+
+def _arm_metrics(tickets: list[Ticket], decisions: dict[int, list[RoutingDecision]]) -> ArmMetrics:
+    """Calculate the supported synthetic metrics for one experiment arm."""
+
+    durations = [duration for ticket in tickets if (duration := _hours(ticket)) is not None]
+    closed = [ticket for ticket in tickets if ticket.closing_team is not None]
+    misroutes = [ticket for ticket in closed if ticket.first_resolver_team != ticket.closing_team]
+    auto_routed = [
+        ticket
+        for ticket in tickets
+        if any(decision.decision_type in ("auto_route", "obvious_rule") for decision in decisions.get(ticket.id, []))
+    ]
+    overrides = [
+        ticket
+        for ticket in tickets
+        if any(decision.overridden_by_user_id is not None for decision in decisions.get(ticket.id, []))
+    ]
+    return ArmMetrics(
+        tickets=len(tickets),
+        mean_resolution_hours=round(mean(durations), 2) if durations else None,
+        median_resolution_hours=round(median(durations), 2) if durations else None,
+        p90_resolution_hours=round(_p90(durations), 2) if durations else None,
+        misroute_rate=round(len(misroutes) / len(closed), 4) if closed else None,
+        auto_routed_share=round(len(auto_routed) / len(tickets), 4) if tickets else 0,
+        override_rate=round(len(overrides) / len(tickets), 4) if tickets else 0,
+    )
+
+
+@router.get("/summary", response_model=AnalystSummary)
+def summary(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("analyst", "admin")),
+) -> AnalystSummary:
+    """Compare current synthetic treatment and control outcomes without PII."""
+
+    tickets = db.query(Ticket).filter(Ticket.synthetic.is_(True)).all()
+    ticket_ids = [ticket.id for ticket in tickets]
+    all_decisions = db.query(RoutingDecision).filter(RoutingDecision.ticket_id.in_(ticket_ids)).all() if ticket_ids else []
+    decision_map: dict[int, list[RoutingDecision]] = {}
+    for decision in all_decisions:
+        decision_map.setdefault(decision.ticket_id, []).append(decision)
+    by_arm = {
+        arm: _arm_metrics([ticket for ticket in tickets if ticket.experiment_arm == arm], decision_map)
+        for arm in ("treatment", "control")
+    }
+    open_triage = [ticket for ticket in tickets if ticket.status == "triage"]
+    now = datetime.now(timezone.utc)
+    triage_ages = [
+        max(0, int((now - (ticket.created_at.replace(tzinfo=timezone.utc) if ticket.created_at.tzinfo is None else ticket.created_at)).total_seconds() // 60))
+        for ticket in open_triage
+    ]
+    return AnalystSummary(
+        total_tickets=len(tickets),
+        open_triage=len(open_triage),
+        triage_age_minutes=max(triage_ages, default=0),
+        by_arm=by_arm,
+    )

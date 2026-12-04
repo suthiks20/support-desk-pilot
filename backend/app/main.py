@@ -10,8 +10,13 @@ from sqlalchemy.orm import Session
 from app.database import Base, SessionLocal, engine, get_db
 from app.dependencies import get_current_user, require_roles
 from app.experiment import stable_arm
-from app.models import RoutingDecision, Ticket, User
-from app.routing import route_ticket
+from app.classifier import mask_sensitive_text
+from app.models import ApprovalRequest, RoutingDecision, Ticket, User
+from app.routing import classify_action_type, get_confidence_thresholds, route_ticket
+from app.routes import admin as admin_routes
+from app.routes import analytics as analytics_routes
+from app.routes import approvals as approval_routes
+from app.routes import staff as staff_routes
 from app.schemas import CreateTicketRequest, LoginRequest, TicketResponse, TokenResponse, UserResponse
 from app.security import create_access_token, verify_password
 
@@ -37,6 +42,10 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Support Desk Pilot", version="0.1.0", lifespan=lifespan)
+app.include_router(staff_routes.router)
+app.include_router(approval_routes.router)
+app.include_router(admin_routes.router)
+app.include_router(analytics_routes.router)
 
 
 def serialize_user(user: User) -> UserResponse:
@@ -61,6 +70,7 @@ def serialize_ticket(ticket: Ticket) -> TicketResponse:
         first_resolver_team=ticket.first_resolver_team,
         confidence=ticket.confidence,
         confidence_band=ticket.confidence_band,
+        approval_status=ticket.approval_requests[0].status if ticket.approval_requests else None,
         created_at=ticket.created_at,
         updated_at=ticket.updated_at,
     )
@@ -129,7 +139,7 @@ def create_ticket(
     db.add(ticket)
     db.flush()
 
-    routing_text = " ".join(
+    raw_routing_text = " ".join(
         value
         for value in (
             payload.category,
@@ -141,12 +151,15 @@ def create_ticket(
         )
         if value
     )
-    route = route_ticket(payload.category, routing_text, arm)
-    ticket.resolving_team = route.assigned_team
-    ticket.first_resolver_team = route.assigned_team
+    routing_text = mask_sensitive_text(raw_routing_text)
+    high_threshold, medium_threshold = get_confidence_thresholds(db)
+    route = route_ticket(payload.category, routing_text, arm, high_threshold, medium_threshold)
+    is_triage = route.confidence_band == "low"
+    ticket.resolving_team = None if is_triage else route.assigned_team
+    ticket.first_resolver_team = None if is_triage else route.assigned_team
     ticket.confidence = route.confidence
     ticket.confidence_band = route.confidence_band
-    ticket.status = "triage" if route.confidence_band == "low" else "assigned"
+    ticket.status = "triage" if is_triage else "assigned"
     ticket.updated_at = datetime.now(timezone.utc)
     db.add(
         RoutingDecision(
@@ -159,6 +172,21 @@ def create_ticket(
             decision_type=route.decision_type,
         )
     )
+    action_text = mask_sensitive_text(
+        " ".join(
+            value
+            for value in (
+                payload.title,
+                payload.description,
+                payload.need_answer if arm == "treatment" else None,
+                payload.affected_answer if arm == "treatment" else None,
+            )
+            if value
+        )
+    )
+    action_type = classify_action_type(action_text)
+    if action_type in {"access_grant", "admin_change", "unknown"}:
+        db.add(ApprovalRequest(ticket_id=ticket.id, action_type=action_type, status="pending"))
     db.commit()
     db.refresh(ticket)
     return serialize_ticket(ticket)

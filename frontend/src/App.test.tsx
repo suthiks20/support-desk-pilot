@@ -1,20 +1,67 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
-describe("pilot sign-in", () => {
-  afterEach(() => vi.restoreAllMocks());
+describe("employee ticket portal", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
-  it("shows the signed-in role after a successful login", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ access_token: "token", user: { display_name: "Demo Resolver", role: "resolver" } }),
+  it("shows the three intake questions for a treatment employee", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => {
+      if (url === "/auth/login") {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ access_token: "token", user: { display_name: "Demo Employee", role: "employee", experiment_arm: "treatment" } }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
     }));
     render(<App />);
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "demo_resolver" } });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "demo_employee" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "demo-password" } });
     fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Demo Resolver");
+    expect(await screen.findByRole("heading", { name: "Raise a request" })).toBeInTheDocument();
+    expect(screen.getByLabelText("What do you need help with?")).toBeInTheDocument();
+    expect(screen.getByLabelText("What is affected?")).toBeInTheDocument();
+    expect(screen.getByLabelText("Are you blocked?")).toBeInTheDocument();
+  });
+
+  it("submits control tickets without treatment questions", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/auth/login") {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ access_token: "token", user: { display_name: "Control Employee", role: "employee", experiment_arm: "control" } }),
+        });
+      }
+      if (url === "/tickets" && init?.method === "POST") {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ id: 41, category: "Other / unclear", title: "Cannot open the portal", status: "assigned", status_message: "Your request has been sent to the support team shown below.", experiment_arm: "control", assigned_team: "General Service Desk", confidence: null, confidence_band: "control", created_at: "2026-12-04T10:00:00Z" }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "control_employee" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "demo-password" } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    await screen.findByRole("heading", { name: "Raise a request" });
+    expect(screen.queryByLabelText("What do you need help with?")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Short title"), { target: { value: "Cannot open the portal" } });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "The portal does not load for me." } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit ticket" }));
+    expect(await screen.findByText("Ticket #41 was submitted.")).toBeInTheDocument();
+    const submitCall = fetchMock.mock.calls.find(([url, init]) => url === "/tickets" && init?.method === "POST");
+    expect(JSON.parse(String(submitCall?.[1]?.body))).toEqual({
+      category: "Other / unclear",
+      title: "Cannot open the portal",
+      description: "The portal does not load for me.",
+    });
   });
 
   it("shows a useful message when credentials are rejected", async () => {

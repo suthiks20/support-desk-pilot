@@ -1,9 +1,9 @@
 """Validated API request and response shapes."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class LoginRequest(BaseModel):
@@ -59,5 +59,135 @@ class TicketResponse(BaseModel):
     first_resolver_team: str | None
     confidence: float | None
     confidence_band: str | None
+    approval_status: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class StaffTicketResponse(BaseModel):
+    """Ticket details and queue timers visible to support staff."""
+
+    id: int
+    employee_name: str
+    category: str
+    title: str
+    description: str
+    status: str
+    assigned_team: str | None
+    first_resolver_team: str | None
+    closing_team: str | None
+    resolution_code: str | None
+    experiment_arm: str
+    confidence: float | None
+    confidence_band: str | None
+    approval_status: str | None
+    created_at: datetime
+    updated_at: datetime
+    age_minutes: int
+    first_touch_at: datetime | None = None
+    first_touch_alert: bool = False
+
+
+class TriageRouteRequest(BaseModel):
+    """Team selected by a human triage agent."""
+
+    team: Literal[
+        "Network Access",
+        "Identity and Access",
+        "Endpoint Support",
+        "Software Packaging",
+        "Security Operations",
+        "HR Systems",
+        "Finance Apps",
+    ]
+
+
+class ResolverRerouteRequest(TriageRouteRequest):
+    """Destination team selected by a resolver for a flagged ticket."""
+
+    note: str = Field(min_length=3, max_length=500)
+
+
+class ResolveTicketRequest(BaseModel):
+    """Resolution code recorded by the closing resolver team."""
+
+    resolution_code: Literal["fixed", "workaround", "not_reproducible", "duplicate", "other"]
+    note: str = Field(min_length=3, max_length=1000)
+
+
+class ApprovalResponse(BaseModel):
+    """Human decision lane; approval does not provision access."""
+
+    id: int
+    ticket_id: int
+    employee_name: str
+    ticket_title: str
+    action_type: str
+    status: str
+    requested_at: datetime
+    decided_at: datetime | None
+    decision_note: str | None
+
+
+class ApprovalDecisionRequest(BaseModel):
+    """Approver's explicit decision and required audit note."""
+
+    decision: Literal["approve", "reject"]
+    note: str = Field(min_length=3, max_length=1000)
+
+
+class RoutingThresholdResponse(BaseModel):
+    """Current confidence gates used for future treatment tickets."""
+
+    high_threshold: float
+    medium_threshold: float
+
+
+class RoutingThresholdUpdate(BaseModel):
+    """Validated admin change to the routing confidence gates."""
+
+    high_threshold: float = Field(ge=0.75, le=1.0)
+    medium_threshold: float = Field(ge=0.5, le=0.9)
+
+    @model_validator(mode="after")
+    def validate_order(self) -> Self:
+        """Reject thresholds unless the high gate is strictly above medium."""
+
+        if self.high_threshold <= self.medium_threshold:
+            raise ValueError("high_threshold must be greater than medium_threshold")
+        return self
+
+
+class AuditEventResponse(BaseModel):
+    """Admin-visible audit event with a safe actor identifier."""
+
+    id: int
+    actor_username: str | None
+    event_type: str
+    entity_type: str
+    entity_id: str
+    details_json: str
+    created_at: datetime
+
+
+class ArmMetrics(BaseModel):
+    """Synthetic outcome metrics for one experiment arm."""
+
+    tickets: int
+    mean_resolution_hours: float | None
+    median_resolution_hours: float | None
+    p90_resolution_hours: float | None
+    misroute_rate: float | None
+    auto_routed_share: float
+    override_rate: float
+
+
+class AnalystSummary(BaseModel):
+    """Synthetic-only high-level comparison for the analyst workspace."""
+
+    synthetic: bool = True
+    label: str = "Shadow-mode estimate on synthetic data"
+    total_tickets: int
+    open_triage: int
+    triage_age_minutes: int
+    by_arm: dict[str, ArmMetrics]
