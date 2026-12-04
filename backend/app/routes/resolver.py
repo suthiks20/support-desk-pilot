@@ -8,15 +8,17 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.dependencies import require_roles
-from app.models import AssignmentHistory, AuditLog, RoutingDecision, Ticket, User
+from app.models import ApprovalRequest, AssignmentHistory, AuditLog, RoutingDecision, Ticket, User
 from app.routes.common import assert_resolver_team, load_ticket, serialize_staff_ticket
 from app.schemas import (
     ResolveTicketRequest,
+    ApprovalResponse,
     ResolverHandoffRequest,
     ResolverRerouteRequest,
     StaffTicketResponse,
 )
 from app.services.assignment import apply_resolver_handoff
+from app.services.approvals import create_approval_request
 
 router = APIRouter(prefix="/staff/resolver", tags=["resolver workflows"])
 ACTIVE_TICKET_STATUSES = ("assigned", "in_progress")
@@ -191,3 +193,46 @@ def close_ticket(
     db.commit()
     db.refresh(ticket)
     return serialize_staff_ticket(ticket)
+
+
+@router.post("/tickets/{ticket_id}/request-approval", response_model=ApprovalResponse)
+def request_control_approval(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("resolver", "admin")),
+) -> ApprovalResponse:
+    """Let a resolver request human approval after accepting a control ticket."""
+
+    ticket = load_ticket(db, ticket_id)
+    assert_resolver_team(ticket, user)
+    if ticket.experiment_arm != "control":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Treatment approval is decided at ticket creation")
+    if ticket.status != "in_progress":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Start work before requesting approval")
+    if ticket.approval_requests:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An approval request already exists")
+    request = create_approval_request(db, ticket)
+    if request is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No privileged or unknown action was detected")
+    db.flush()
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            event_type="approval_requested",
+            entity_type="approval_request",
+            entity_id=str(request.id),
+            details_json=json.dumps({"ticket_id": ticket.id, "action_type": request.action_type}),
+        )
+    )
+    db.commit()
+    return ApprovalResponse(
+        id=request.id,
+        ticket_id=ticket.id,
+        employee_name=ticket.employee.display_name,
+        ticket_title=ticket.title,
+        action_type=request.action_type,
+        status=request.status,
+        requested_at=request.requested_at,
+        decided_at=request.decided_at,
+        decision_note=request.decision_note,
+    )

@@ -58,7 +58,7 @@ Run checks from the repository root with `pytest`, and from `frontend` with `npm
 
 ## Raise and track a ticket
 
-Open `http://127.0.0.1:5173` and sign in with `demo_employee` and the configured demo password. The assigned experiment arm is stable for that employee ID. Treatment users see the three intake questions; control users see category-based intake only. Select `Other / unclear` or `VPN access`, enter a short title and description, and submit. The ticket appears in **Your tickets**, with a plain-language status and assigned team. Status refreshes every 15 seconds; use the refresh button to check immediately. Employee ticket data is visible only to its owner.
+Open `http://127.0.0.1:5173` and sign in with `demo_employee` and the configured demo password. The assigned experiment arm is stable for that employee ID. Treatment users see the three support questions plus an access/permission confirmation; control users see category-based intake only. Select `Other / unclear` or `VPN access`, enter a short title and description, and submit. The ticket appears in **Your tickets**, with a plain-language status and assigned team. Status refreshes every 15 seconds; use the refresh button to check immediately. Employee ticket data is visible only to its owner.
 
 For API exploration, open `http://127.0.0.1:8000/docs`. `POST /auth/login` returns a bearer token; authorize with it to try `GET /tickets` or create a ticket with `POST /tickets`.
 
@@ -66,7 +66,7 @@ For API exploration, open `http://127.0.0.1:8000/docs`. `POST /auth/login` retur
 
 - `triage_agent`: review low-confidence/sensitive tickets, record first touch, and assign a resolving team.
 - `resolver`: work the assigned team queue, re-route medium-confidence tickets, hand off wrong-team tickets with a reason, and close tickets with a resolution code. The team that closes is stored as `fixed_by_team` ground truth.
-- `approver`: approve or reject pending privileged/ambiguous requests. Approval is only a human decision; the app has no access-provisioning operation.
+- `approver`: approve or reject pending privileged/ambiguous requests. Treatment requests open approval at ticket creation; control requests open only after a resolver accepts the ticket. Approval is only a human decision; the app has no access-provisioning operation.
 - `analyst`: compare synthetic treatment/control counts, resolution time, misroute rate, and routing/override shares.
 - `admin`: view the analyst summary and audit events, and change confidence gates for new tickets.
 
@@ -76,7 +76,7 @@ Role-specific APIs live under `/staff`, `/approvals`, `/analytics`, and `/admin`
 
 1. Project skeleton, JWT auth, database models, and synthetic seed: implemented.
 2. Employee ticket creation, stable experiment assignment, category-only control routing, assignment history, resolver hand-offs, and history-based misroute/TTFCA helpers: implemented.
-3. Human approval lane and privileged-action safety tests: implemented.
+3. Arm-specific human approval lane and privileged-action safety tests: implemented.
 4. Resolver and triage queues, first-touch alerts, and team routing: implemented; configurable stuck-ticket escalation remains pending.
 5. Basic analyst treatment/control summary: implemented; full time-bucket and shadow-prediction breakdown remains pending.
 6. Threshold/audit workflow: implemented; impact calculator, Docker, and deployment hardening remain pending.

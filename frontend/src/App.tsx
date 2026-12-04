@@ -96,6 +96,7 @@ export default function App() {
       payload.need_answer = String(form.get("need_answer") ?? "");
       payload.affected_answer = String(form.get("affected_answer") ?? "");
       payload.blocked_answer = String(form.get("blocked_answer") ?? "");
+      payload.access_request_confirmed = String(form.get("access_request_confirmed") ?? "");
     }
     setSubmitting(true);
     setTicketError("");
@@ -184,6 +185,11 @@ export default function App() {
                     <label className="block text-sm font-medium text-[#38443b]">Are you blocked?
                       <select name="blocked_answer" required className="mt-1.5 h-10 w-full rounded-lg border border-[#d6ded7] bg-white px-3 outline-none focus:border-[#4e8767]">
                         <option value="">Choose one</option><option value="yes">Yes</option><option value="partially">Partially</option><option value="no">No</option>
+                      </select>
+                    </label>
+                    <label className="block text-sm font-medium text-[#38443b]">Is this a request for access or a permission change?
+                      <select name="access_request_confirmed" required className="mt-1.5 h-10 w-full rounded-lg border border-[#d6ded7] bg-white px-3 outline-none focus:border-[#4e8767]">
+                        <option value="">Choose one</option><option value="yes">Yes</option><option value="no">No</option><option value="not_sure">Not sure</option>
                       </select>
                     </label>
                   </div>

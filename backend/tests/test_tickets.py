@@ -1,6 +1,6 @@
 """Tests for employee ticket creation, routing, and ownership."""
 
-from app.models import RoutingDecision, Ticket, User
+from app.models import ApprovalRequest, RoutingDecision, Ticket, User
 from app.security import hash_password
 
 
@@ -41,6 +41,7 @@ def test_treatment_ticket_requires_answers_and_vpn_routes(client, db_session):
             "need_answer": "Reconnect to the company VPN",
             "affected_answer": "I cannot reach internal tools",
             "blocked_answer": "yes",
+                "access_request_confirmed": "no",
         },
         headers=headers,
     )
@@ -50,7 +51,34 @@ def test_treatment_ticket_requires_answers_and_vpn_routes(client, db_session):
     assert response.json()["experiment_arm"] == "treatment"
     assert response.json()["confidence"] is None
     assert response.json()["confidence_band"] == "rule"
+    assert response.json()["approval_status"] is None
     assert db_session.query(RoutingDecision).count() == 1
+
+
+def test_treatment_not_sure_opens_human_approval(client, db_session):
+    """The treatment access question's not-sure answer is conservatively privileged."""
+
+    token = login_employee(db_session, client)
+    response = client.post(
+        "/tickets",
+        json={
+            "category": "Other / unclear",
+            "title": "Unclear synthetic request",
+            "description": "I am not sure what kind of request this is.",
+            "need_answer": "Help with a request",
+            "affected_answer": "My account",
+            "blocked_answer": "no",
+            "access_request_confirmed": "not_sure",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 201
+    assert response.json()["approval_status"] == "pending"
+    ticket = db_session.query(Ticket).filter_by(id=response.json()["id"]).one()
+    approval = db_session.query(ApprovalRequest).filter_by(ticket_id=ticket.id).one()
+    assert ticket.access_request_confirmed is None
+    assert ticket.approval_requested_at == ticket.created_at
+    assert approval.action_type == "access_grant"
 
 
 def test_control_ticket_skips_questions_and_uses_legacy_route(client, db_session):
@@ -97,6 +125,7 @@ def test_ticket_status_is_private_to_owner(client, db_session):
             "need_answer": "Restore application access",
             "affected_answer": "Only my account is affected",
             "blocked_answer": "yes",
+            "access_request_confirmed": "no",
         },
         headers=headers,
     )

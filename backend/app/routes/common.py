@@ -6,6 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Ticket, User
+from app.services.approvals import ticket_action_type
 from app.schemas import StaffTicketResponse
 
 
@@ -54,6 +55,7 @@ def serialize_staff_ticket(ticket: Ticket, first_touch_at: datetime | None = Non
         confidence=ticket.confidence,
         confidence_band=ticket.confidence_band,
         approval_status=approval_status,
+        action_type=ticket_action_type(ticket),
         created_at=ticket.created_at,
         updated_at=ticket.updated_at,
         age_minutes=age_minutes,

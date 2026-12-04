@@ -192,6 +192,8 @@ def test_privileged_ticket_requires_human_approval_and_never_grants_access(clien
     """Access grants create a pending request; resolver cannot decide it or close it pending."""
 
     employee = create_user(db_session, "access_employee", "employee")
+    employee.employee_id = "DEMO-EMPLOYEE"
+    db_session.commit()
     approver = create_user(db_session, "human_approver", "approver")
     resolver = create_user(db_session, "access_resolver", "resolver", "Network Access")
     employee_headers = login_headers(client, employee.username)
@@ -205,6 +207,7 @@ def test_privileged_ticket_requires_human_approval_and_never_grants_access(clien
             "need_answer": "VPN access",
             "affected_answer": "My account",
             "blocked_answer": "yes",
+            "access_request_confirmed": "yes",
         },
         headers=employee_headers,
     )
@@ -214,6 +217,7 @@ def test_privileged_ticket_requires_human_approval_and_never_grants_access(clien
     approval = db_session.query(ApprovalRequest).filter_by(ticket_id=ticket_id).one()
     assert approval.action_type == "access_grant"
     assert approval.status == "pending"
+    assert db_session.get(Ticket, ticket_id).approval_requested_at == db_session.get(Ticket, ticket_id).created_at
 
     if response.json()["status"] == "triage":
         create_user(db_session, "access_triage", "triage_agent")
@@ -256,8 +260,79 @@ def test_privileged_ticket_requires_human_approval_and_never_grants_access(clien
     assert approval.decided_by_user_id == approver.id
     assert persisted_ticket is not None
     assert persisted_ticket.closed_at is None
+    assert persisted_ticket.approval_decided_at == approval.decided_at
     assert persisted_ticket.status != "closed"
     assert db_session.query(AuditLog).filter_by(event_type="approval_decision").count() == 1
+    paths = client.get("/openapi.json").json()["paths"]
+    assert not any("grant" in path.casefold() or "provision" in path.casefold() for path in paths)
+
+
+def test_control_approval_is_requested_only_after_resolver_accepts(client, db_session):
+    """Control creates no approval at intake and lets its resolver request one after start."""
+
+    employee = create_user(db_session, "control_access_employee", "employee")
+    employee.employee_id = "SYN-EMP-0001"
+    db_session.commit()
+    resolver = create_user(db_session, "control_access_resolver", "resolver", "Network Access")
+    employee_headers = login_headers(client, employee.username)
+
+    created = client.post(
+        "/tickets",
+        json={
+            "category": "VPN access",
+            "title": "Please grant VPN access",
+            "description": "Please grant access so I can connect.",
+        },
+        headers=employee_headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["experiment_arm"] == "control"
+    assert created.json()["approval_status"] is None
+    ticket_id = created.json()["id"]
+    assert db_session.query(ApprovalRequest).filter_by(ticket_id=ticket_id).count() == 0
+
+    resolver_headers = login_headers(client, resolver.username)
+    early_request = client.post(f"/staff/resolver/tickets/{ticket_id}/request-approval", headers=resolver_headers)
+    assert early_request.status_code == 409
+
+    started = client.post(f"/staff/resolver/tickets/{ticket_id}/start", headers=resolver_headers)
+    assert started.status_code == 200
+    request = client.post(f"/staff/resolver/tickets/{ticket_id}/request-approval", headers=resolver_headers)
+    assert request.status_code == 200
+    assert request.json()["status"] == "pending"
+    approval = db_session.query(ApprovalRequest).filter_by(ticket_id=ticket_id).one()
+    assert approval.action_type == "access_grant"
+    assert approval.requested_at is not None
+    ticket = db_session.get(Ticket, ticket_id)
+    assert ticket is not None
+    assert ticket.approval_requested_at is not None
+
+
+def test_unknown_control_action_still_requires_human_approval(client, db_session):
+    """An unclassified control request is privileged even without access keywords."""
+
+    employee = create_user(db_session, "unknown_control_employee", "employee")
+    employee.employee_id = "SYN-EMP-0001"
+    db_session.commit()
+    resolver = create_user(db_session, "unknown_control_resolver", "resolver", "Endpoint Support")
+    created = client.post(
+        "/tickets",
+        json={
+            "category": "Other / unclear",
+            "title": "I am not sure what to request",
+            "description": "Please help me with this vague matter.",
+        },
+        headers=login_headers(client, employee.username),
+    )
+    assert created.status_code == 201
+    ticket_id = created.json()["id"]
+    assert created.json()["approval_status"] is None
+    resolver_headers = login_headers(client, resolver.username)
+    assert client.post(f"/staff/resolver/tickets/{ticket_id}/start", headers=resolver_headers).status_code == 200
+    request = client.post(f"/staff/resolver/tickets/{ticket_id}/request-approval", headers=resolver_headers)
+    assert request.status_code == 200
+    assert request.json()["action_type"] == "unknown"
+    assert db_session.query(ApprovalRequest).filter_by(ticket_id=ticket_id).count() == 1
 
 
 def test_analyst_and_admin_views_are_protected_and_threshold_changes_audited(client, db_session):

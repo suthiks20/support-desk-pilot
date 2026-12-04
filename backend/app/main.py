@@ -13,7 +13,7 @@ from app.dependencies import get_current_user, require_roles
 from app.experiment import stable_arm
 from app.classifier import mask_sensitive_text
 from app.models import ApprovalRequest, RoutingDecision, Ticket, User
-from app.routing import classify_action_type, get_confidence_thresholds, route_ticket
+from app.routing import get_confidence_thresholds, route_ticket
 from app.routes import admin as admin_routes
 from app.routes import analytics as analytics_routes
 from app.routes import approvals as approval_routes
@@ -22,6 +22,7 @@ from app.routes import staff as staff_routes
 from app.schemas import CreateTicketRequest, LoginRequest, TicketResponse, TokenResponse, UserResponse
 from app.security import create_access_token, verify_password
 from app.services.assignment import record_assignment
+from app.services.approvals import create_approval_request
 
 STATUS_MESSAGES = {
     "triage": "Your request is waiting for a support specialist to review it.",
@@ -123,8 +124,10 @@ def create_ticket(
     if not user.employee_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Employee ID is required for pilot assignment")
     arm = stable_arm(user.employee_id)
-    if arm == "treatment" and not all((payload.need_answer, payload.affected_answer, payload.blocked_answer)):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Treatment intake requires all three questions")
+    if arm == "treatment" and not all(
+        (payload.need_answer, payload.affected_answer, payload.blocked_answer, payload.access_request_confirmed)
+    ):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Treatment intake requires all four questions")
 
     now = datetime.now(timezone.utc)
     ticket = Ticket(
@@ -135,6 +138,11 @@ def create_ticket(
         need_answer=payload.need_answer if arm == "treatment" else None,
         affected_answer=payload.affected_answer if arm == "treatment" else None,
         blocked_answer=payload.blocked_answer if arm == "treatment" else None,
+        access_request_confirmed=(
+            True if payload.access_request_confirmed == "yes"
+            else False if payload.access_request_confirmed == "no"
+            else None
+        ) if arm == "treatment" else None,
         experiment_arm=arm,
         status="new",
         synthetic=True,
@@ -195,21 +203,8 @@ def create_ticket(
             decision_type=route.decision_type,
         )
     )
-    action_text = mask_sensitive_text(
-        " ".join(
-            value
-            for value in (
-                payload.title,
-                payload.description,
-                payload.need_answer if arm == "treatment" else None,
-                payload.affected_answer if arm == "treatment" else None,
-            )
-            if value
-        )
-    )
-    action_type = classify_action_type(action_text)
-    if action_type in {"access_grant", "admin_change", "unknown"}:
-        db.add(ApprovalRequest(ticket_id=ticket.id, action_type=action_type, status="pending"))
+    if arm == "treatment":
+        create_approval_request(db, ticket, requested_at=now)
     db.commit()
     db.refresh(ticket)
     return serialize_ticket(ticket)

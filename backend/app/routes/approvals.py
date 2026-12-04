@@ -71,6 +71,7 @@ def decide_approval(
     request.decided_at = datetime.now(timezone.utc)
     request.decided_by_user_id = user.id
     request.decision_note = payload.note
+    request.ticket.approval_decided_at = request.decided_at
     db.add(
         AuditLog(
             actor_user_id=user.id,

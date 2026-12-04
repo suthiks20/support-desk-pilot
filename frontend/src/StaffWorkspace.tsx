@@ -21,6 +21,7 @@ type StaffTicket = {
   confidence: number | null;
   confidence_band: string | null;
   approval_status: string | null;
+  action_type: string | null;
   age_minutes: number;
   first_touch_at: string | null;
   first_touch_alert: boolean;
@@ -227,6 +228,10 @@ export default function StaffWorkspace({ session, onSignOut }: { session: StaffS
                   () => apiRequest(session, `/staff/resolver/tickets/${ticket.id}/start`, { method: "POST" }),
                   `Work started on ticket #${ticket.id}.`,
                 )} className="h-9 rounded-md bg-[#174c3d] px-3 text-sm font-medium text-white">Start work</button>}
+                {ticket.experiment_arm === "control" && ticket.status === "in_progress" && !ticket.approval_status && ticket.action_type !== "standard_support" && <button disabled={busy} onClick={() => void perform(
+                  () => apiRequest(session, `/staff/resolver/tickets/${ticket.id}/request-approval`, { method: "POST" }),
+                  `Human approval requested for ticket #${ticket.id}.`,
+                )} className="h-9 rounded-md border border-[#d6ded7] px-3 text-sm font-medium">Request human approval</button>}
                 <select aria-label={`Next action for ticket ${ticket.id}`} value={resolverActions[ticket.id] ?? "close"} onChange={(event) => setResolverActions({ ...resolverActions, [ticket.id]: event.target.value })} className="h-9 rounded-md border border-[#d6ded7] bg-white px-2 text-sm">
                   <option value="close">Close ticket</option><option value="handoff">Wrong team? Hand off</option>
                 </select>

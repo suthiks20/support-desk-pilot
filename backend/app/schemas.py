@@ -43,6 +43,7 @@ class CreateTicketRequest(BaseModel):
     need_answer: str | None = Field(default=None, max_length=1000)
     affected_answer: str | None = Field(default=None, max_length=1000)
     blocked_answer: Literal["yes", "partially", "no"] | None = None
+    access_request_confirmed: Literal["yes", "no", "not_sure"] | None = None
 
 
 class TicketResponse(BaseModel):
@@ -83,6 +84,7 @@ class StaffTicketResponse(BaseModel):
     confidence: float | None
     confidence_band: str | None
     approval_status: str | None
+    action_type: str | None
     created_at: datetime
     updated_at: datetime
     age_minutes: int
