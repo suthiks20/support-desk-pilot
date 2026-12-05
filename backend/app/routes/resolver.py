@@ -14,6 +14,7 @@ from app.schemas import (
     ResolveTicketRequest,
     ApprovalResponse,
     ResolverHandoffRequest,
+    ResolverConsultRequest,
     ResolverRerouteRequest,
     StaffTicketResponse,
 )
@@ -147,6 +148,45 @@ def reroute_flagged_ticket(
             entity_type="ticket",
             entity_id=str(ticket.id),
             details_json=json.dumps({"from_team": old_team, "to_team": payload.team, "note": payload.note}),
+        )
+    )
+    db.commit()
+    db.refresh(ticket)
+    return serialize_staff_ticket(ticket)
+
+
+@router.post("/tickets/{ticket_id}/consult", response_model=StaffTicketResponse)
+def log_consult(
+    ticket_id: int,
+    payload: ResolverConsultRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("resolver", "admin")),
+) -> StaffTicketResponse:
+    """Log a wrong-team consult without changing the ticket owner or status."""
+
+    ticket = load_ticket(db, ticket_id)
+    assert_resolver_team(ticket, user)
+    if ticket.status not in ACTIVE_TICKET_STATUSES:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket is not open for a consult")
+    now = datetime.now(timezone.utc)
+    db.add(
+        AssignmentHistory(
+            ticket_id=ticket.id,
+            team=payload.team,
+            kind="consult",
+            source_user_id=user.id,
+            assigned_at=now,
+            ended_at=now,
+        )
+    )
+    ticket.updated_at = now
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            event_type="resolver_consult",
+            entity_type="ticket",
+            entity_id=str(ticket.id),
+            details_json=json.dumps({"consult_team": payload.team, "note": payload.note}),
         )
     )
     db.commit()

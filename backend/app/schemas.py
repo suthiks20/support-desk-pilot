@@ -152,6 +152,12 @@ class ResolverHandoffRequest(TriageRouteRequest):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class ResolverConsultRequest(TriageRouteRequest):
+    """Wrong-team consult logged without moving ticket ownership."""
+
+    note: str = Field(min_length=3, max_length=500)
+
+
 class ResolveTicketRequest(BaseModel):
     """Resolution code recorded by the closing resolver team."""
 

@@ -52,7 +52,7 @@ def upgrade_sqlite_schema(database_engine=engine) -> None:
 
         updated_definition = re.sub(
             r"('resolver_handoff'\s*,\s*)'legacy'",
-            r"\1'employee_reopen', 'legacy'",
+            r"\1'consult', 'employee_reopen', 'legacy'",
             definition,
             count=1,
         )

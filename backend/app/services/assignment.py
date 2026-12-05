@@ -121,14 +121,19 @@ def misroute_status(
     ticket: Ticket,
     assignments: Sequence[AssignmentHistory] | None = None,
 ) -> bool | None:
-    """Compare first real-team assignment with fixed_by_team; None means unlabeled."""
+    """True when teams differ across real work or the fixed team differs from first team."""
 
     if not ticket.fixed_by_team:
         return None
     first_assignment = first_resolver_assignment(db, ticket, assignments)
     if first_assignment is None:
         return None
-    return first_assignment.team != ticket.fixed_by_team
+    real_teams = {
+        assignment.team
+        for assignment in ticket_assignments(db, ticket, assignments)
+        if is_real_team(assignment.team)
+    }
+    return len(real_teams) > 1 or first_assignment.team != ticket.fixed_by_team
 
 
 def ttfca_hours(

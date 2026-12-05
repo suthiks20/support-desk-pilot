@@ -68,6 +68,7 @@ export default function StaffQueues({
   const [resolutionCodes, setResolutionCodes] = useState<Record<number, string>>({});
   const [resolverActions, setResolverActions] = useState<Record<number, string>>({});
   const [handoffReasons, setHandoffReasons] = useState<Record<number, string>>({});
+  const [consultReasons, setConsultReasons] = useState<Record<number, string>>({});
 
   if (role === "triage_agent") {
     return (
@@ -138,9 +139,18 @@ export default function StaffQueues({
                 `Human approval requested for ticket #${ticket.id}.`,
               )} className="h-9 rounded-md border border-[#d6ded7] px-3 text-sm font-medium">Request human approval</button>}
               <select aria-label={`Next action for ticket ${ticket.id}`} value={resolverActions[ticket.id] ?? "close"} onChange={(event) => setResolverActions({ ...resolverActions, [ticket.id]: event.target.value })} className="h-9 rounded-md border border-[#d6ded7] bg-white px-2 text-sm">
-                <option value="close">Close ticket</option><option value="handoff">Wrong team? Hand off</option>
+                <option value="close">Close ticket</option><option value="handoff">Wrong team? Hand off</option><option value="consult">Log consult</option>
               </select>
-              {resolverActions[ticket.id] === "handoff" ? <>
+              {resolverActions[ticket.id] === "consult" ? <>
+                <select aria-label={`Consult team for ticket ${ticket.id}`} value={destinations[ticket.id] ?? TEAMS.find((team) => team !== ticket.assigned_team) ?? TEAMS[0]} onChange={(event) => setDestinations({ ...destinations, [ticket.id]: event.target.value })} className="h-9 rounded-md border border-[#d6ded7] bg-white px-2 text-sm">
+                  {TEAMS.filter((team) => team !== ticket.assigned_team).map((team) => <option key={team}>{team}</option>)}
+                </select>
+                <input aria-label={`Consult note for ticket ${ticket.id}`} required minLength={3} maxLength={500} value={consultReasons[ticket.id] ?? ""} onChange={(event) => setConsultReasons({ ...consultReasons, [ticket.id]: event.target.value })} placeholder="Why consult this team?" className="h-9 min-w-48 rounded-md border border-[#d6ded7] px-2 text-sm" />
+                <button type="button" disabled={busy || (consultReasons[ticket.id] ?? "").trim().length < 3} onClick={() => onAction(
+                  () => apiRequest(`/staff/resolver/tickets/${ticket.id}/consult`, { method: "POST", body: JSON.stringify({ team: destinations[ticket.id] ?? TEAMS.find((team) => team !== ticket.assigned_team) ?? TEAMS[0], note: consultReasons[ticket.id] }) }, session.access_token),
+                  `Ticket #${ticket.id} consult logged; owner remains unchanged.`,
+                )} className="h-9 rounded-md border border-[#174c3d] px-3 text-sm font-medium">Log consult</button>
+              </> : resolverActions[ticket.id] === "handoff" ? <>
                 <select aria-label={`Handoff team for ticket ${ticket.id}`} value={destinations[ticket.id] ?? TEAMS.find((team) => team !== ticket.assigned_team) ?? TEAMS[0]} onChange={(event) => setDestinations({ ...destinations, [ticket.id]: event.target.value })} className="h-9 rounded-md border border-[#d6ded7] bg-white px-2 text-sm">
                   {TEAMS.filter((team) => team !== ticket.assigned_team).map((team) => <option key={team}>{team}</option>)}
                 </select>

@@ -133,6 +133,39 @@ def test_resolver_closes_ticket_and_closing_team_is_ground_truth(client, db_sess
     assert closed.json()["fixed_by_team"] == "Identity and Access"
 
 
+def test_consult_counts_as_misroute_without_moving_ticket(client, db_session):
+    """A wrong-team consult is measured even when it does not change ownership."""
+
+    employee = create_user(db_session, "consult_employee", "employee")
+    resolver = create_user(db_session, "consult_resolver", "resolver", "Network Access")
+    ticket = create_ticket(db_session, employee, "assigned", "Network Access", "medium")
+    db_session.add(
+        AssignmentHistory(
+            ticket_id=ticket.id,
+            team="Network Access",
+            kind="model_medium",
+            assigned_at=ticket.created_at,
+        )
+    )
+    db_session.commit()
+
+    headers = login_headers(client, resolver.username)
+    response = client.post(
+        f"/staff/resolver/tickets/{ticket.id}/consult",
+        json={"team": "Security Operations", "note": "Need security validation for this synthetic request."},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["assigned_team"] == "Network Access"
+    assert response.json()["status"] == "assigned"
+    ticket.fixed_by_team = "Network Access"
+    db_session.commit()
+    assert misroute_status(db_session, ticket) is True
+    consult = db_session.query(AssignmentHistory).filter_by(ticket_id=ticket.id, kind="consult").one()
+    assert consult.team == "Security Operations"
+    assert db_session.query(AuditLog).filter_by(event_type="resolver_consult").count() == 1
+
+
 def test_control_other_misroute_handoff_counts_wrong_queue_time(client, db_session):
     """A control Other ticket misrouted to the legacy team is measured after hand-off."""
 
