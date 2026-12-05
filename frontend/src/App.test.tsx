@@ -176,47 +176,59 @@ describe("employee ticket portal", () => {
       label: "Deck-calibrated planning model - not measured impact",
       baseline_hours: 23.26,
       scenario_inputs: {
-        conservative: { routing_savings_hours: 1.18, approval_savings_hours: 0, stuck_savings_hours: 0, repeat_savings_hours: 0, overlap_percent: 20 },
-        planning: { routing_savings_hours: 2.46, approval_savings_hours: 2.19, stuck_savings_hours: 1.2, repeat_savings_hours: 0.39, overlap_percent: 20 },
-        optimistic: { routing_savings_hours: 4.14, approval_savings_hours: 3.2, stuck_savings_hours: 2.4, repeat_savings_hours: 0.57, overlap_percent: 20 },
+        conservative: { m1: 0.20, d: 6, w: 2.4, idle: 0.5, overlap: 20 },
+        planning: { m1: 0.17, d: 10, w: 4.8, idle: 1.2, overlap: 20 },
+        optimistic: { m1: 0.12, d: 20, w: 7, idle: 2.4, overlap: 20 },
       },
       scenario_labels: { conservative: "Conservative (20% / 6h)", planning: "Planning (15% / 10h)", optimistic: "Optimistic" },
       calculation: {
         scenario: "planning",
         overlap_percent: 20,
         baseline_hours: 23.26,
-        components: { routing: 2.46, approval: 2.19, stuck: 1.2, repeat: 0.39 },
-        gross_savings_hours: 6.24,
-        net_savings_hours: 4.99,
+        components: { routing: 3.1, approval: 2.2, idle: 1.2 },
+        gross_savings_hours: 6.5,
+        net_savings_hours: 5.2,
         pilot_result_hours: pilotResult,
         pilot_reduction_percent: 21.46,
-        desk_wide_result_hours: 13.4,
+        desk_pilot_only_result_hours: 15.5,
+        desk_rolled_out_result_hours: 13.2,
+        desk_wide_misroute_percent: 17.8,
         pilot_tickets: 3500,
         other_tickets: 8500,
         target_hours: 10,
         other_tickets_cut_hours: 16.66,
         other_tickets_cut_percent: 71.64,
         overlap_sensitivity: [
-          { overlap_percent: 0, pilot_result_hours: 17.02 },
-          { overlap_percent: 20, pilot_result_hours: 18.27 },
-          { overlap_percent: 40, pilot_result_hours: 19.52 },
+          { overlap_percent: 0, pilot_result_hours: 16.8 },
+          { overlap_percent: 20, pilot_result_hours: 18.1 },
+          { overlap_percent: 40, pilot_result_hours: 19.4 },
         ],
+        approval_dropped_result_hours: 19.8,
+        approval_dropped_and_d_halved_result_hours: 21.1,
+        commit_result_hours: 19.8,
+        stretch_result_hours: 16.3,
+        need_to_believe: {
+          routing_only_no_overlap_no_recovery: 59,
+          routing_only_with_overlap_and_recovery: 53,
+          all_levers_with_overlap_and_recovery: 42,
+          fitted_line_bound: 49,
+        },
       },
     });
     const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve({
       ok: true,
-      json: async () => makeReport(url.includes("overlap_percent=0") ? 17.02 : 18.27),
+      json: async () => makeReport(url.includes("overlap_percent=0") ? 16.8 : 18.1),
     }));
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Open impact calculator" }));
     expect(await screen.findByRole("heading", { name: "Impact calculator" })).toBeInTheDocument();
-    expect(await screen.findByText("18.27h")).toBeInTheDocument();
-    expect(screen.getByText("0%: 17.02h")).toBeInTheDocument();
+    expect((await screen.findAllByText(/18\.1h/)).length).toBeGreaterThan(0);
+    expect(screen.getByText("0%: 16.8h")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Overlap adjustment"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Calculate estimate" }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("overlap_percent=0"))).toBe(true));
-    expect(await screen.findByText("17.02h")).toBeInTheDocument();
+    expect((await screen.findAllByText(/16\.8h/)).length).toBeGreaterThan(0);
   });
 
   it("shows a useful message when credentials are rejected", async () => {

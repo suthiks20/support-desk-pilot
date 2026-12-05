@@ -1,87 +1,167 @@
-"""Deck-calibrated impact calculator for synthetic planning scenarios."""
+"""V10 planning calculator for the Support Desk synthetic deck."""
 
 BASELINE_HOURS = 23.26
+DESK_BASELINE_HOURS = 17.05
 PILOT_TICKETS = 3_500
 OTHER_TICKETS = 8_500
-TOTAL_TICKETS = PILOT_TICKETS + OTHER_TICKETS
-# Calibrated to the deck's 13.4h planning estimate; it is not learned from seed data.
-DESK_WIDE_EXPANSION = 1.975
+TOTAL_TICKETS = 12_000
+M0 = 0.396
+VPN_SHARE = 0.457
+RECOVERY_FACTOR = 0.5
 
 SCENARIOS: dict[str, dict[str, float]] = {
-    "conservative": {
-        "routing_savings_hours": 1.18,
-        "approval_savings_hours": 0.0,
-        "stuck_savings_hours": 0.0,
-        "repeat_savings_hours": 0.0,
-        "overlap_percent": 20.0,
-    },
-    "planning": {
-        "routing_savings_hours": 2.46,
-        "approval_savings_hours": 2.19,
-        "stuck_savings_hours": 1.20,
-        "repeat_savings_hours": 0.39,
-        "overlap_percent": 20.0,
-    },
-    "optimistic": {
-        "routing_savings_hours": 4.14,
-        "approval_savings_hours": 3.20,
-        "stuck_savings_hours": 2.40,
-        "repeat_savings_hours": 0.57,
-        "overlap_percent": 20.0,
-    },
+    "conservative": {"m1": 0.20, "d": 6.0, "w": 2.4, "idle": 0.5, "overlap": 20.0},
+    "planning": {"m1": 0.17, "d": 10.0, "w": 4.8, "idle": 1.2, "overlap": 20.0},
+    "optimistic": {"m1": 0.12, "d": 20.0, "w": 7.0, "idle": 2.4, "overlap": 20.0},
 }
 
 
 def calculate_impact(
     scenario: str = "planning",
     overlap_percent: float | None = None,
+    volume: float | None = None,
+    other_volume: float | None = None,
+    baseline_pilot_hours: float | None = None,
+    desk_baseline_hours: float | None = None,
+    m0: float | None = None,
+    m1: float | None = None,
+    d: float | None = None,
+    recovery_factor: float | None = None,
+    vpn_share: float | None = None,
+    w: float | None = None,
+    idle_ladder_hours: float | None = None,
+    approval_lever: bool = True,
     routing_savings_hours: float | None = None,
     approval_savings_hours: float | None = None,
     stuck_savings_hours: float | None = None,
     repeat_savings_hours: float | None = None,
     target_hours: float = 10.0,
 ) -> dict[str, object]:
-    """Calculate scenario savings and deck-calibrated rollout estimates."""
+    """Calculate routing, approval, idle, pilot, desk, and belief estimates."""
 
     if scenario not in SCENARIOS:
         raise ValueError(f"Unknown calculator scenario: {scenario}")
     defaults = SCENARIOS[scenario]
+    pilot_volume = volume if volume is not None else PILOT_TICKETS
+    other_volume = other_volume if other_volume is not None else OTHER_TICKETS
+    total_volume = pilot_volume + other_volume
+    pilot_baseline = baseline_pilot_hours if baseline_pilot_hours is not None else BASELINE_HOURS
+    desk_baseline = desk_baseline_hours if desk_baseline_hours is not None else DESK_BASELINE_HOURS
+    initial_misroute = m0 if m0 is not None else M0
+    final_misroute = m1 if m1 is not None else defaults["m1"]
+    delay_cost = d if d is not None else defaults["d"]
+    recovery = recovery_factor if recovery_factor is not None else RECOVERY_FACTOR
+    vpn_fraction = vpn_share if vpn_share is not None else VPN_SHARE
+    approval_wait = w if w is not None else defaults["w"]
+    idle_savings = idle_ladder_hours if idle_ladder_hours is not None else defaults["idle"]
+    overlap = overlap_percent if overlap_percent is not None else defaults["overlap"]
+
+    routing_savings = routing_savings_hours
+    if routing_savings is None:
+        routing_savings = (
+            (initial_misroute - final_misroute) * delay_cost
+            + final_misroute * delay_cost * recovery
+        )
+    approval_savings = 0.0 if not approval_lever else (
+        approval_savings_hours if approval_savings_hours is not None else vpn_fraction * approval_wait
+    )
+    idle_savings = stuck_savings_hours if stuck_savings_hours is not None else idle_savings
     components = {
-        "routing": routing_savings_hours if routing_savings_hours is not None else defaults["routing_savings_hours"],
-        "approval": approval_savings_hours if approval_savings_hours is not None else defaults["approval_savings_hours"],
-        "stuck": stuck_savings_hours if stuck_savings_hours is not None else defaults["stuck_savings_hours"],
-        "repeat": repeat_savings_hours if repeat_savings_hours is not None else defaults["repeat_savings_hours"],
+        "routing": round(routing_savings, 4),
+        "approval": round(approval_savings, 4),
+        "idle": round(idle_savings, 4),
     }
-    overlap = overlap_percent if overlap_percent is not None else defaults["overlap_percent"]
-    gross_savings = sum(components.values())
+    gross_savings = routing_savings + approval_savings + idle_savings
     net_savings = gross_savings * (1 - overlap / 100)
-    pilot_result = BASELINE_HOURS - net_savings
-    desk_wide_result = BASELINE_HOURS - net_savings * DESK_WIDE_EXPANSION
-    remaining_hours = (target_hours * TOTAL_TICKETS - pilot_result * PILOT_TICKETS) / OTHER_TICKETS
-    other_cut_hours = max(0.0, BASELINE_HOURS - remaining_hours)
+    pilot_result = pilot_baseline - net_savings
+    other_baseline = (
+        desk_baseline * total_volume - pilot_baseline * pilot_volume
+    ) / other_volume if other_volume else 0.0
+    desk_pilot_only = (
+        pilot_result * pilot_volume + other_baseline * other_volume
+    ) / total_volume
+    desk_rolled_out = desk_baseline * (1 - net_savings / pilot_baseline)
+    remaining_other = (
+        target_hours * total_volume - pilot_result * pilot_volume
+    ) / other_volume if other_volume else other_baseline
+    other_cut_hours = max(0.0, other_baseline - remaining_other)
+    other_cut_percent = 100 * other_cut_hours / other_baseline if other_baseline else 0.0
+    desk_misroute = (
+        2924 - (initial_misroute - final_misroute) * pilot_volume
+    ) / total_volume * 100
+
+    approval_dropped = gross_savings - approval_savings
+    approval_dropped_result = pilot_baseline - approval_dropped * (1 - overlap / 100)
+    halved_d_routing = (
+        (initial_misroute - final_misroute) * (delay_cost / 2)
+        + final_misroute * (delay_cost / 2) * recovery
+    )
+    approval_dropped_d_halved_result = pilot_baseline - (
+        halved_d_routing + idle_savings
+    ) * (1 - overlap / 100)
+    commit_cut = net_savings * 0.85
+    commit_result = pilot_baseline - commit_cut
+    stretch_cut = net_savings * 1.30
+    stretch_result = pilot_baseline - stretch_cut
+
+    need_routing_a = (pilot_baseline - target_hours) / (
+        (initial_misroute - final_misroute)
+    )
+    need_routing_b = (pilot_baseline - target_hours) / (
+        ((initial_misroute - final_misroute) + final_misroute * recovery) * (1 - overlap / 100)
+    )
+    need_routing_c = (
+        pilot_baseline - target_hours
+        - (approval_savings + idle_savings) * (1 - overlap / 100)
+    ) / (
+        ((initial_misroute - final_misroute) + final_misroute * recovery) * (1 - overlap / 100)
+    )
+    fitted_bound = (pilot_baseline - 3.8) / initial_misroute
 
     return {
         "scenario": scenario,
         "overlap_percent": overlap,
-        "baseline_hours": BASELINE_HOURS,
-        "components": {name: round(value, 2) for name, value in components.items()},
+        "baseline_hours": pilot_baseline,
+        "desk_baseline_hours": desk_baseline,
+        "m0": initial_misroute,
+        "m1": final_misroute,
+        "d": delay_cost,
+        "w": approval_wait,
+        "idle_ladder_hours": idle_savings,
+        "recovery_factor": recovery,
+        "vpn_share": vpn_fraction,
+        "approval_lever_enabled": approval_lever,
+        "components": components,
         "gross_savings_hours": round(gross_savings, 2),
         "net_savings_hours": round(net_savings, 2),
         "pilot_result_hours": round(pilot_result, 2),
         "pilot_reduction_percent": round(net_savings / BASELINE_HOURS * 100, 2),
-        "desk_wide_result_hours": round(desk_wide_result, 2),
-        "pilot_tickets": PILOT_TICKETS,
-        "other_tickets": OTHER_TICKETS,
+        "desk_pilot_only_result_hours": round(desk_pilot_only, 2),
+        "desk_rolled_out_result_hours": round(desk_rolled_out, 2),
+        "desk_wide_misroute_percent": round(desk_misroute, 1),
+        "pilot_tickets": pilot_volume,
+        "other_tickets": other_volume,
         "target_hours": target_hours,
         "other_tickets_cut_hours": round(other_cut_hours, 2),
-        "other_tickets_cut_percent": round(other_cut_hours / BASELINE_HOURS * 100, 2),
+        "other_tickets_cut_percent": round(other_cut_percent, 1),
         "overlap_sensitivity": [
             {
                 "overlap_percent": sensitivity,
-                "pilot_result_hours": round(BASELINE_HOURS - gross_savings * (1 - sensitivity / 100), 2),
+                "pilot_result_hours": round(pilot_baseline - gross_savings * (1 - sensitivity / 100), 2),
             }
             for sensitivity in (0, 20, 40)
         ],
+        "approval_dropped_result_hours": round(approval_dropped_result, 2),
+        "approval_dropped_and_d_halved_result_hours": round(approval_dropped_d_halved_result, 2),
+        "commit_result_hours": round(commit_result, 2),
+        "stretch_result_hours": round(stretch_result, 2),
+        "need_to_believe": {
+            "routing_only_no_overlap_no_recovery": round(max(0.0, need_routing_a), 1),
+            "routing_only_with_overlap_and_recovery": round(max(0.0, need_routing_b), 1),
+            "all_levers_with_overlap_and_recovery": round(max(0.0, need_routing_c), 1),
+            "fitted_line_bound": round(fitted_bound, 1),
+        },
+        "planning_banner": "Planning model - placeholders until week-2 probes, not measured impact",
     }
 
 
