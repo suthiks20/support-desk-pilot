@@ -10,3 +10,8 @@ dist/
 .env.local
 .coverage
 backend/artifacts/
+*.tsbuildinfo
+*.err
+*.out
+*.db
+*.lock
