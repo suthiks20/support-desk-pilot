@@ -1,12 +1,13 @@
 """Focused tests for v10 routing gates and governance controls."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.classifier import load_classifier
 from app.ml.train import choose_high_threshold, threshold_sweep
-from app.models import AuditLog, RoutingSettings, User
+from app.models import AssignmentHistory, AuditLog, RoutingSettings, Ticket, User
 from app.security import hash_password
 from app.services.gate import evaluate_week6_gate
+from app.routes.employee import resolve_clarification_timeout, sweep_clarification_timeouts
 
 
 def create_admin(db_session) -> User:
@@ -114,3 +115,81 @@ def test_gate_helper_requires_coverage_and_precision():
     assert evaluate_week6_gate(None)["passed"] is False
     passing = {"metrics": {"confidence_bands": {"high": {"share": 0.3, "count": 3, "precision": 0.9}}}}
     assert evaluate_week6_gate(passing)["passed"] is True
+
+
+def test_clarification_timeout_sweep_and_late_answer(client, db_session):
+    """Clarification answers work before timeout and are rejected after lazy expiry."""
+
+    employee = User(
+        username="clarify_employee",
+        employee_id="CLARIFY-EMP",
+        display_name="Clarify Employee",
+        role="employee",
+        password_hash=hash_password("clarify-password"),
+    )
+    db_session.add(employee)
+    db_session.flush()
+    asked = datetime.now(timezone.utc) - timedelta(minutes=121)
+    ticket = Ticket(
+        employee_user_id=employee.id,
+        category="Other / unclear",
+        title="Need help",
+        description="A confusing request",
+        experiment_arm="treatment",
+        status="clarifying",
+        resolving_team="Endpoint Support",
+        first_resolver_team="Endpoint Support",
+        clarifying_asked_at=asked,
+        confidence=0.8,
+        confidence_band="medium",
+        synthetic=True,
+        created_at=asked,
+        updated_at=asked,
+    )
+    db_session.add(ticket)
+    db_session.commit()
+    assert sweep_clarification_timeouts(db_session, now=datetime.now(timezone.utc)) == 1
+    assert ticket.status == "assigned"
+    headers = login_headers(client, employee.username, "clarify-password")
+    response = client.post(f"/tickets/{ticket.id}/clarify", json={"answer": "It fails at login"}, headers=headers)
+    assert response.status_code == 409
+    assert "expired" in response.json()["detail"].lower()
+
+
+def test_clarification_answer_in_time_routes_and_records_answer(client, db_session):
+    """A timely answer creates the clarified assignment kind."""
+
+    employee = User(
+        username="clarify_on_time",
+        employee_id="CLARIFY-ONTIME",
+        display_name="On Time",
+        role="employee",
+        password_hash=hash_password("clarify-password"),
+    )
+    db_session.add(employee)
+    db_session.flush()
+    ticket = Ticket(
+        employee_user_id=employee.id,
+        category="Other / unclear",
+        title="Need help",
+        description="A confusing request",
+        experiment_arm="treatment",
+        status="clarifying",
+        resolving_team="Endpoint Support",
+        first_resolver_team="Endpoint Support",
+        clarifying_asked_at=datetime.now(timezone.utc),
+        confidence=0.8,
+        confidence_band="medium",
+        synthetic=True,
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+    db_session.add(ticket)
+    db_session.commit()
+    headers = login_headers(client, employee.username, "clarify-password")
+    response = client.post(f"/tickets/{ticket.id}/clarify", json={"answer": "It fails at login"}, headers=headers)
+    assert response.status_code == 200
+    db_session.refresh(ticket)
+    assert ticket.status == "assigned"
+    assert ticket.clarifying_answered_at is not None
+    assert db_session.query(AssignmentHistory).filter_by(kind="model_medium_clarified").count() == 1

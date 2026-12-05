@@ -116,6 +116,12 @@ def serialize_ticket(ticket: Ticket) -> TicketResponse:
         reopened_at=ticket.reopened_at,
         is_urgent=ticket.is_urgent,
         status_update_message=ticket.status_update_message,
+        clarification_question=(
+            f"What is the most important detail for {ticket.resolving_team} to know?"
+            if ticket.status == "clarifying" else None
+        ),
+        clarifying_asked_at=ticket.clarifying_asked_at,
+        clarifying_answered_at=ticket.clarifying_answered_at,
         created_at=ticket.created_at,
         updated_at=ticket.updated_at,
     )

@@ -89,7 +89,7 @@ class AssignmentHistory(Base):
     __tablename__ = "assignment_history"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('rule', 'model_high', 'model_medium', 'triage_human', 'employee_category', 'resolver_handoff', 'consult', 'employee_reopen', 'legacy')",
+            "kind IN ('rule', 'model_high', 'model_medium', 'model_medium_clarified', 'model_medium_timeout', 'triage_human', 'employee_category', 'resolver_handoff', 'consult', 'employee_reopen', 'legacy')",
             name="ck_assignment_history_kind",
         ),
     )

@@ -17,7 +17,12 @@ from app.ml.text import build_routing_text
 router = APIRouter(tags=["employee ticket workflows"])
 
 
-def resolve_clarification_timeout(db: Session, ticket: Ticket, now: datetime | None = None) -> bool:
+def resolve_clarification_timeout(
+    db: Session,
+    ticket: Ticket,
+    now: datetime | None = None,
+    commit: bool = True,
+) -> bool:
     """Resolve one expired clarification to the current best guess."""
 
     if ticket.status != "clarifying" or ticket.clarifying_asked_at is None:
@@ -33,9 +38,22 @@ def resolve_clarification_timeout(db: Session, ticket: Ticket, now: datetime | N
     ticket.status = "assigned"
     ticket.clarifying_answered_at = timestamp
     ticket.updated_at = timestamp
+    ticket.status_update_message = "The clarification window expired; your best suggested team is handling the request."
     record_assignment(db, ticket, ticket.resolving_team, "model_medium_timeout", None, timestamp)
-    db.commit()
+    if commit:
+        db.commit()
     return True
+
+
+def sweep_clarification_timeouts(db: Session, now: datetime | None = None) -> int:
+    """Resolve all expired clarification tickets and return the number changed."""
+
+    timestamp = now or datetime.now(timezone.utc)
+    tickets = db.query(Ticket).filter(Ticket.status == "clarifying").all()
+    changed = sum(resolve_clarification_timeout(db, ticket, timestamp, commit=False) for ticket in tickets)
+    if changed:
+        db.commit()
+    return changed
 
 
 def _owned_ticket(db: Session, ticket_id: int, user: User) -> Ticket:
@@ -44,7 +62,9 @@ def _owned_ticket(db: Session, ticket_id: int, user: User) -> Ticket:
     ticket = db.get(Ticket, ticket_id)
     if ticket is None or ticket.employee_user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
-    resolve_clarification_timeout(db, ticket)
+    expired = resolve_clarification_timeout(db, ticket)
+    if expired:
+        ticket.status_update_message = "The clarification window expired; your best suggested team is handling the request."
     return ticket
 
 
@@ -79,6 +99,8 @@ def clarify_ticket(
 
     ticket = _owned_ticket(db, ticket_id, user)
     if ticket.status != "clarifying":
+        if ticket.status_update_message and "clarification window expired" in ticket.status_update_message:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The clarification window expired; the best suggested team was retained")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket is not awaiting clarification")
     now = datetime.now(timezone.utc)
     text = build_routing_text(
@@ -97,6 +119,10 @@ def clarify_ticket(
     ticket.status = "assigned"
     ticket.clarifying_answer = payload.answer
     ticket.clarifying_answered_at = now
+    ticket.status_update_message = "Your clarification was received and the ticket was routed."
+    if prediction:
+        ticket.confidence = prediction[1]
+        ticket.confidence_band = "high" if prediction[1] >= 0.9 else "medium"
     ticket.updated_at = now
     record_assignment(db, ticket, destination, "model_medium_clarified", user.id, now)
     db.add(

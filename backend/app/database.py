@@ -95,12 +95,14 @@ def upgrade_sqlite_schema(database_engine=engine) -> None:
         definition = connection.exec_driver_sql(
             "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'assignment_history'"
         ).scalar_one_or_none()
-        if not definition or "'employee_reopen'" in definition:
+        if not definition or "'model_medium_clarified'" in definition:
             return
 
         updated_definition = re.sub(
-            r"('resolver_handoff'\s*,\s*)'legacy'",
-            r"\1'consult', 'employee_reopen', 'legacy'",
+            r"kind IN \([^)]*\)",
+            "kind IN ('rule', 'model_high', 'model_medium', 'model_medium_clarified', "
+            "'model_medium_timeout', 'triage_human', 'employee_category', "
+            "'resolver_handoff', 'consult', 'employee_reopen', 'legacy')",
             definition,
             count=1,
         )

@@ -10,6 +10,7 @@ from app.database import get_db
 from app.dependencies import require_roles
 from app.models import ApprovalRequest, AssignmentHistory, AuditLog, RoutingDecision, Ticket, User
 from app.routes.common import assert_resolver_team, load_ticket, serialize_staff_ticket
+from app.routes.employee import sweep_clarification_timeouts
 from app.schemas import (
     ResolveTicketRequest,
     ApprovalResponse,
@@ -34,6 +35,7 @@ def resolver_queue(
 ) -> list[StaffTicketResponse]:
     """List open tickets assigned to the resolver's team, including flagged tickets."""
 
+    sweep_clarification_timeouts(db)
     query = (
         db.query(Ticket)
         .options(joinedload(Ticket.employee), joinedload(Ticket.approval_requests))

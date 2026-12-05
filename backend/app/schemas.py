@@ -75,6 +75,9 @@ class TicketResponse(BaseModel):
     reopened_at: datetime | None = None
     is_urgent: bool = False
     status_update_message: str | None = None
+    clarification_question: str | None = None
+    clarifying_asked_at: datetime | None = None
+    clarifying_answered_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

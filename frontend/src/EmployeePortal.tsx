@@ -17,6 +17,8 @@ type PilotTicket = {
   parent_ticket_id: number | null;
   csat_score: number | null;
   reopened_at: string | null;
+  clarification_question?: string | null;
+  clarifying_asked_at?: string | null;
 };
 
 type IntakeStart = { event_id: number; experiment_arm: string };
@@ -38,6 +40,8 @@ export default function EmployeePortal({
   const [intakeError, setIntakeError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [csatScores, setCsatScores] = useState<Record<number, number>>({});
+  const [clarificationAnswers, setClarificationAnswers] = useState<Record<number, string>>({});
+  const [clarifyingTicket, setClarifyingTicket] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -92,7 +96,7 @@ export default function EmployeePortal({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const isTreatment = session.user.experiment_arm === "treatment";
-    const payload: Record<string, string | number> = {
+    const payload: Record<string, string | number | boolean> = {
       category,
       title: String(form.get("title") ?? ""),
       description: String(form.get("description") ?? ""),
@@ -100,6 +104,7 @@ export default function EmployeePortal({
     };
     const parentId = String(form.get("parent_ticket_id") ?? "").trim();
     if (parentId) payload.parent_ticket_id = Number(parentId);
+    if (form.get("is_urgent") === "on") payload.is_urgent = true;
     if (isTreatment) {
       payload.need_answer = String(form.get("need_answer") ?? "");
       payload.affected_answer = String(form.get("affected_answer") ?? "");
@@ -125,10 +130,28 @@ export default function EmployeePortal({
       } catch (reason) {
         setIntakeError(reason instanceof Error ? reason.message : "Your ticket was submitted, but a new intake could not be opened.");
       }
+
     } catch (reason) {
       setTicketError(reason instanceof Error ? reason.message : "Your ticket could not be submitted.");
     } finally {
       setSubmitting(false);
+    }
+
+  }
+
+  async function submitClarification(ticketId: number) {
+    const answer = (clarificationAnswers[ticketId] ?? "").trim();
+    if (answer.length < 3) return;
+    setClarifyingTicket(ticketId);
+    setTicketError("");
+    try {
+      await apiRequest(`/tickets/${ticketId}/clarify`, { method: "POST", body: JSON.stringify({ answer }) }, session.access_token);
+      setTicketMessage(`Clarification submitted for ticket #${ticketId}.`);
+      setRefreshKey((key) => key + 1);
+    } catch (reason) {
+      setTicketError(reason instanceof Error ? reason.message : "Clarification could not be submitted.");
+    } finally {
+      setClarifyingTicket(null);
     }
   }
 
@@ -180,6 +203,10 @@ export default function EmployeePortal({
         <label className="block text-sm font-medium text-[#38443b]">Short title
           <input name="title" required minLength={3} maxLength={180} className="mt-1.5 h-11 w-full rounded-lg border border-[#d6ded7] bg-white px-3" placeholder="For example, VPN disconnects" />
         </label>
+        <label className="flex items-center gap-2 text-sm font-medium text-[#38443b]">
+          <input name="is_urgent" type="checkbox" className="size-4 accent-[#174c3d]" />
+          Urgent / outage?
+        </label>
         {session.user.experiment_arm === "treatment" && (
           <div className="space-y-4 border-l-2 border-[#80a58f] pl-3">
             <label className="block text-sm font-medium text-[#38443b]">What do you need help with?
@@ -229,6 +256,13 @@ export default function EmployeePortal({
                 <span className="rounded-full bg-[#edf3ee] px-2 py-1 text-xs font-medium capitalize text-[#245640]">{ticket.status}</span>
               </div>
               <p className="mt-2 text-sm text-[#647168]">{ticket.status_message}</p>
+              {ticket.status === "clarifying" && ticket.clarification_question && <div className="mt-3 rounded-md border border-[#d6ded7] bg-[#f7faf7] p-3">
+                <p className="text-sm font-medium text-[#38443b]">{ticket.clarification_question}</p>
+                <label className="mt-2 block text-xs text-[#647168]">Your answer
+                  <input aria-label={`Clarification answer for ticket ${ticket.id}`} value={clarificationAnswers[ticket.id] ?? ""} onChange={(event) => setClarificationAnswers({ ...clarificationAnswers, [ticket.id]: event.target.value })} className="mt-1 h-9 w-full rounded-md border border-[#d6ded7] bg-white px-2 text-sm" />
+                </label>
+                <button type="button" disabled={clarifyingTicket === ticket.id || (clarificationAnswers[ticket.id] ?? "").trim().length < 3} onClick={() => void submitClarification(ticket.id)} className="mt-2 h-9 rounded-md bg-[#174c3d] px-3 text-xs font-medium text-white disabled:opacity-50">{clarifyingTicket === ticket.id ? "Sending..." : "Send clarification"}</button>
+              </div>}
               {ticket.approval_status === "pending" && <p className="mt-1 text-xs font-medium text-[#8a5b1d]">A human approver must decide this request. No access is granted automatically.</p>}
               {ticket.approval_status === "approved" && <p className="mt-1 text-xs text-[#526158]">Human approval recorded. Any required provisioning remains a separate support action.</p>}
               {ticket.approval_status === "rejected" && <p className="mt-1 text-xs text-[#a33f35]">The human approver rejected this request.</p>}
