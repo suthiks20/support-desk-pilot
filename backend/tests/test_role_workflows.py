@@ -439,14 +439,14 @@ def test_stuck_flags_are_in_staff_queues_and_admin_can_configure_them(client, db
 
     queue = client.get("/staff/triage/queue", headers=login_headers(client, triage_user.username))
     assert queue.status_code == 200
-    assert queue.json()[0]["stuck_level"] == "escalate"
+    assert queue.json()[0]["stuck_level"] == "manager_escalation"
     assert queue.json()[0]["stuck_duration_hours"] >= 12
     assert db_session.query(AuditLog).filter_by(event_type="stuck_ticket_escalated", entity_id=str(old_triage.id)).count() == 1
     client.get("/staff/triage/queue", headers=login_headers(client, triage_user.username))
     assert db_session.query(AuditLog).filter_by(event_type="stuck_ticket_escalated", entity_id=str(old_triage.id)).count() == 1
     resolver_queue = client.get("/staff/resolver/queue", headers=login_headers(client, resolver.username))
     assert resolver_queue.status_code == 200
-    assert resolver_queue.json()[0]["stuck_level"] == "escalate"
+    assert resolver_queue.json()[0]["stuck_level"] == "manager_escalation"
     summary = client.get("/analytics/summary", headers=login_headers(client, analyst.username))
     assert summary.status_code == 200
     assert summary.json()["stuck_escalated"] == 2

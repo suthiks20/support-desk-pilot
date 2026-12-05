@@ -36,12 +36,60 @@ def upgrade_sqlite_schema(database_engine=engine) -> None:
         return
 
     inspector = inspect(database_engine)
+    with database_engine.begin() as connection:
+        if "tickets" in inspector.get_table_names():
+            ticket_columns = {column["name"] for column in inspector.get_columns("tickets")}
+            ticket_additions = (
+                ("is_urgent", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("device_info", "TEXT"),
+                ("vpn_details", "TEXT"),
+                ("clarifying_answer", "TEXT"),
+                ("clarifying_asked_at", "DATETIME"),
+                ("clarifying_answered_at", "DATETIME"),
+                ("last_activity_at", "DATETIME"),
+                ("status_update_message", "TEXT"),
+            )
+            for name, definition in ticket_additions:
+                if name not in ticket_columns:
+                    connection.exec_driver_sql(f"ALTER TABLE tickets ADD COLUMN {name} {definition}")
+        if "routing_decisions" in inspector.get_table_names():
+            decision_columns = {column["name"] for column in inspector.get_columns("routing_decisions")}
+            if "suggestions_json" not in decision_columns:
+                connection.exec_driver_sql("ALTER TABLE routing_decisions ADD COLUMN suggestions_json TEXT")
+        if "approval_requests" in inspector.get_table_names():
+            approval_columns = {column["name"] for column in inspector.get_columns("approval_requests")}
+            for name, definition in (("context_summary", "TEXT"), ("authority", "VARCHAR(80)")):
+                if name not in approval_columns:
+                    connection.exec_driver_sql(f"ALTER TABLE approval_requests ADD COLUMN {name} {definition}")
+        if "users" in inspector.get_table_names():
+            user_columns = {column["name"] for column in inspector.get_columns("users")}
+            if "is_team_lead" not in user_columns:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN is_team_lead BOOLEAN NOT NULL DEFAULT 0")
     if "routing_settings" in inspector.get_table_names():
         existing = {column["name"] for column in inspector.get_columns("routing_settings")}
         with database_engine.begin() as connection:
-            for name in ("stuck_p75_override_hours", "stuck_p90_override_hours"):
+            for name in (
+                "stuck_p75_override_hours",
+                "stuck_p90_override_hours",
+                "p_h",
+                "triage_delay_hours",
+                "triage_extra_hours",
+                "clarification_timeout_minutes",
+                "triage_weekly_capacity_minutes",
+                "approval_at_creation_enabled",
+            ):
                 if name not in existing:
-                    connection.exec_driver_sql(f"ALTER TABLE routing_settings ADD COLUMN {name} FLOAT")
+                    if name == "p_h":
+                        definition = "FLOAT NOT NULL DEFAULT 0.80"
+                    elif name in {"triage_delay_hours", "triage_extra_hours"}:
+                        definition = "FLOAT NOT NULL DEFAULT " + ("1.0" if name == "triage_delay_hours" else "10.0")
+                    elif name in {"clarification_timeout_minutes", "triage_weekly_capacity_minutes"}:
+                        definition = "INTEGER NOT NULL DEFAULT " + ("120" if name == "clarification_timeout_minutes" else "1200")
+                    elif name == "approval_at_creation_enabled":
+                        definition = "BOOLEAN NOT NULL DEFAULT 1"
+                    else:
+                        definition = "FLOAT"
+                    connection.exec_driver_sql(f"ALTER TABLE routing_settings ADD COLUMN {name} {definition}")
 
     with database_engine.connect() as connection:
         definition = connection.exec_driver_sql(

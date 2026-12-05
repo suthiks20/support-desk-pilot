@@ -46,6 +46,11 @@ class CreateTicketRequest(BaseModel):
     access_request_confirmed: Literal["yes", "no", "not_sure"] | None = None
     intake_event_id: int | None = Field(default=None, gt=0)
     parent_ticket_id: int | None = Field(default=None, gt=0)
+    is_urgent: bool = False
+    device_type: str | None = Field(default=None, max_length=80)
+    os_name: str | None = Field(default=None, max_length=80)
+    vpn_client_version: str | None = Field(default=None, max_length=80)
+    vpn_error_text: str | None = Field(default=None, max_length=1000)
 
 
 class TicketResponse(BaseModel):
@@ -68,6 +73,8 @@ class TicketResponse(BaseModel):
     csat_score: int | None = None
     csat_at: datetime | None = None
     reopened_at: datetime | None = None
+    is_urgent: bool = False
+    status_update_message: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -88,6 +95,18 @@ class EmployeeFeedbackResponse(BaseModel):
     csat_score: int | None = None
     csat_at: datetime | None = None
     reopened_at: datetime | None = None
+
+
+class ClarifyRequest(BaseModel):
+    """One answer to the medium-confidence team-specific question."""
+
+    answer: str = Field(min_length=3, max_length=1000)
+
+
+class StatusUpdateRequest(BaseModel):
+    """Resolver progress message that resets ticket idle activity."""
+
+    message: str = Field(min_length=3, max_length=1000)
 
 
 class CSATRequest(BaseModel):
@@ -177,6 +196,8 @@ class ApprovalResponse(BaseModel):
     requested_at: datetime
     decided_at: datetime | None
     decision_note: str | None
+    context_summary: str | None = None
+    authority: str | None = None
 
 
 class ApprovalDecisionRequest(BaseModel):

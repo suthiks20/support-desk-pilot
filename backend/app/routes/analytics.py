@@ -21,6 +21,31 @@ from app.services.stuck import flag_queue_tickets
 router = APIRouter(prefix="/analytics", tags=["analyst reporting"])
 
 
+@router.get("/week6-gate")
+def week6_gate(
+    _: User = Depends(require_roles("analyst", "admin")),
+) -> dict[str, object]:
+    """Return the deployment gate for shadow predictions on closed tickets."""
+
+    artifact = load_classifier()
+    if artifact is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Synthetic model has not been trained")
+    metrics = artifact["metrics"]
+    high = metrics["confidence_bands"]["high"]
+    coverage = float(high["share"])
+    precision = high["precision"] if high["count"] else None
+    passed = coverage >= 0.30 and precision is not None and float(precision) >= 0.90
+    return {
+        "synthetic": True,
+        "passed": passed,
+        "minimum_coverage": 0.30,
+        "minimum_precision": 0.90,
+        "coverage": coverage,
+        "precision": precision,
+        "shadow_mode_default": True,
+    }
+
+
 @router.get("/shadow-report")
 def shadow_report(
     _: User = Depends(require_roles("analyst", "admin")),
@@ -227,8 +252,8 @@ def _build_summary(db: Session, scenario: str | None = None) -> AnalystSummary:
         total_tickets=len(tickets),
         open_triage=len(open_triage),
         triage_age_minutes=max(triage_ages, default=0),
-        stuck_flagged=sum(flag["stuck_level"] == "flag" for flag in stuck_flags.values()),
-        stuck_escalated=sum(flag["stuck_level"] == "escalate" for flag in stuck_flags.values()),
+        stuck_flagged=sum(flag["stuck_level"] == "lead_alert" for flag in stuck_flags.values()),
+        stuck_escalated=sum(flag["stuck_level"] == "manager_escalation" for flag in stuck_flags.values()),
         by_arm=by_arm,
     )
 

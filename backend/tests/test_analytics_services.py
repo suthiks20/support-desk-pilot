@@ -150,8 +150,8 @@ def test_stuck_percentiles_overrides_and_escalation_audit_are_deterministic(db_s
 
     assert duration_percentiles(tuple(float(value) for value in range(1, 101))) == (75.0, 90.0)
     assert classify_stuck_duration(75.0, 75.0, 90.0) is None
-    assert classify_stuck_duration(75.1, 75.0, 90.0) == "flag"
-    assert classify_stuck_duration(90.1, 75.0, 90.0) == "escalate"
+    assert classify_stuck_duration(75.1, 75.0, 90.0) == "lead_alert"
+    assert classify_stuck_duration(90.1, 75.0, 90.0) == "manager_escalation"
 
     employee = User(
         username="stuck_employee",
@@ -181,6 +181,6 @@ def test_stuck_percentiles_overrides_and_escalation_audit_are_deterministic(db_s
 
     first = flag_queue_tickets(db_session, [ticket], actor_user_id=employee.id, now=now)
     second = flag_queue_tickets(db_session, [ticket], actor_user_id=employee.id, now=now)
-    assert first[ticket.id]["stuck_level"] == "escalate"
-    assert second[ticket.id]["stuck_level"] == "escalate"
+    assert first[ticket.id]["stuck_level"] == "manager_escalation"
+    assert second[ticket.id]["stuck_level"] == "manager_escalation"
     assert db_session.query(AuditLog).filter_by(event_type="stuck_ticket_escalated", entity_id=str(ticket.id)).count() == 1

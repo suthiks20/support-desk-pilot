@@ -36,10 +36,10 @@ def _utc(value: datetime) -> datetime:
 
 
 def historical_thresholds(db: Session) -> tuple[float, float]:
-    """Compute cached P75/P90 durations from closed baseline synthetic tickets."""
+    """Compute cached P75/P90 idle durations from closed baseline synthetic tickets."""
 
     rows = (
-        db.query(Ticket.created_at, Ticket.closed_at)
+        db.query(Ticket.created_at, Ticket.closed_at, Ticket.last_activity_at)
         .filter(
             Ticket.synthetic.is_(True),
             Ticket.scenario == "baseline",
@@ -49,8 +49,8 @@ def historical_thresholds(db: Session) -> tuple[float, float]:
         .all()
     )
     durations = tuple(
-        round(max(0.0, (_utc(closed_at) - _utc(created_at)).total_seconds() / 3600), 4)
-        for created_at, closed_at in rows
+        round(max(0.0, (_utc(last_activity or closed_at) - _utc(created_at)).total_seconds() / 3600), 4)
+        for created_at, closed_at, last_activity in rows
         if closed_at is not None
     )
     return duration_percentiles(durations)
@@ -79,9 +79,9 @@ def classify_stuck_duration(age_hours: float, p75_hours: float, p90_hours: float
     """Return flag/escalate only when open age exceeds the historical percentile."""
 
     if age_hours > p90_hours:
-        return "escalate"
+        return "manager_escalation"
     if age_hours > p75_hours:
-        return "flag"
+        return "lead_alert"
     return None
 
 
@@ -94,11 +94,19 @@ def classify_ticket(
     """Return age and stuck severity for an open ticket."""
 
     current_time = now or datetime.now(timezone.utc)
-    age_hours = max(0.0, (current_time - _utc(ticket.created_at)).total_seconds() / 3600)
-    level = None if ticket.closed_at is not None or ticket.status == "closed" else classify_stuck_duration(age_hours, p75_hours, p90_hours)
+    waiting_approval = any(
+        request.status == "pending"
+        for request in getattr(ticket, "approval_requests", [])
+    )
+    activity = ticket.last_activity_at or ticket.created_at
+    idle_hours = 0.0 if waiting_approval else max(
+        0.0,
+        (current_time - _utc(activity)).total_seconds() / 3600,
+    )
+    level = None if ticket.closed_at is not None or ticket.status == "closed" else classify_stuck_duration(idle_hours, p75_hours, p90_hours)
     return {
         "stuck_level": level,
-        "stuck_duration_hours": round(age_hours, 2),
+        "stuck_duration_hours": round(idle_hours, 2),
         "stuck_p75_hours": round(p75_hours, 2),
         "stuck_p90_hours": round(p90_hours, 2),
     }
@@ -117,31 +125,35 @@ def flag_queue_tickets(
         ticket.id: classify_ticket(ticket, thresholds.p75_hours, thresholds.p90_hours, now)
         for ticket in tickets
     }
-    escalated_ids = [str(ticket_id) for ticket_id, flag in flags.items() if flag["stuck_level"] == "escalate"]
-    if not escalated_ids:
-        return flags
-    existing = {
-        event.entity_id
-        for event in db.query(AuditLog).filter(
-            AuditLog.event_type == "stuck_ticket_escalated",
-            AuditLog.entity_type == "ticket",
-            AuditLog.entity_id.in_(escalated_ids),
-        )
-    }
     created = False
-    for ticket_id in escalated_ids:
-        if ticket_id in existing:
+    for level, event_type in (
+        ("lead_alert", "stuck_ticket_lead_alert"),
+        ("manager_escalation", "stuck_ticket_escalated"),
+    ):
+        matching_ids = [str(ticket_id) for ticket_id, flag in flags.items() if flag["stuck_level"] == level]
+        if not matching_ids:
             continue
-        db.add(
-            AuditLog(
-                actor_user_id=actor_user_id,
-                event_type="stuck_ticket_escalated",
-                entity_type="ticket",
-                entity_id=ticket_id,
-                details_json='{"severity":"escalate","source":"historical_p90"}',
+        existing = {
+            event.entity_id
+            for event in db.query(AuditLog).filter(
+                AuditLog.event_type == event_type,
+                AuditLog.entity_type == "ticket",
+                AuditLog.entity_id.in_(matching_ids),
             )
-        )
-        created = True
+        }
+        for ticket_id in matching_ids:
+            if ticket_id in existing:
+                continue
+            db.add(
+                AuditLog(
+                    actor_user_id=actor_user_id,
+                    event_type=event_type,
+                    entity_type="ticket",
+                    entity_id=ticket_id,
+                    details_json=f'{{"severity":"{level}","source":"historical_idle"}}',
+                )
+            )
+            created = True
     if created:
         db.commit()
     return flags

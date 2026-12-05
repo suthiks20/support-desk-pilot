@@ -38,11 +38,23 @@ def create_approval_request(
     if action_type is None:
         return None
     timestamp = requested_at or datetime.now(timezone.utc)
+    authority = "network_owner" if action_type == "access_grant" else "security_owner"
+    context_parts = [
+        f"Needed: {ticket.need_answer or 'Synthetic human review'}",
+        f"Affected: {ticket.affected_answer or 'Not stated'}",
+    ]
+    if ticket.device_info:
+        context_parts.append(f"Device: {ticket.device_info}")
+    if ticket.vpn_details:
+        context_parts.append(f"VPN: {ticket.vpn_details}")
+    context_summary = " | ".join(context_parts)
     request = ApprovalRequest(
         ticket_id=ticket.id,
         action_type=action_type,
         status="pending",
         requested_at=timestamp,
+        context_summary=context_summary,
+        authority=authority,
     )
     ticket.approval_requested_at = timestamp
     db.add(request)

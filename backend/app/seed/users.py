@@ -7,7 +7,7 @@ from app.ml.synthetic_text import TEAMS
 from app.models import User
 from app.security import hash_password
 
-ROLES = ("employee", "triage_agent", "approver", "resolver", "analyst", "admin")
+ROLES = ("employee", "triage_agent", "approver", "resolver", "analyst", "admin", "manager")
 
 
 def create_demo_users(db: Session, password: str) -> dict[str, list[User]]:
@@ -23,6 +23,19 @@ def create_demo_users(db: Session, password: str) -> dict[str, list[User]]:
                 display_name=f"Demo {role.replace('_', ' ').title()}",
                 role=role,
                 team="Network Access" if role == "resolver" else None,
+                password_hash=password_hash,
+            )
+        )
+    for username, role_authority in (
+        ("demo_approver_network", "network_owner"),
+        ("demo_approver_security", "security_owner"),
+    ):
+        users.append(
+            User(
+                username=username,
+                employee_id=f"DEMO-{username.upper()}",
+                display_name=f"Demo {role_authority.replace('_', ' ').title()}",
+                role="approver",
                 password_hash=password_hash,
             )
         )

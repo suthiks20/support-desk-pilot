@@ -21,6 +21,7 @@ class User(Base):
     team: Mapped[str | None] = mapped_column(String(80), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_team_lead: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     tickets: Mapped[list["Ticket"]] = relationship(back_populates="employee")
@@ -66,6 +67,14 @@ class Ticket(Base):
     parent_ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id"), nullable=True, index=True)
     channel: Mapped[str] = mapped_column(String(32), default="portal", nullable=False)
     scenario: Mapped[str] = mapped_column(String(32), default="baseline", nullable=False, index=True)
+    is_urgent: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    device_info: Mapped[str | None] = mapped_column(Text, nullable=True)
+    vpn_details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    clarifying_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    clarifying_asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    clarifying_answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_activity_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status_update_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     employee: Mapped[User] = relationship(back_populates="tickets")
     routing_decisions: Mapped[list["RoutingDecision"]] = relationship(back_populates="ticket")
@@ -125,6 +134,7 @@ class RoutingDecision(Base):
     confidence_band: Mapped[str | None] = mapped_column(String(16), nullable=True)
     decision_type: Mapped[str] = mapped_column(String(32))
     overridden_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    suggestions_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     ticket: Mapped[Ticket] = relationship(back_populates="routing_decisions")
@@ -143,6 +153,8 @@ class ApprovalRequest(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decided_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    context_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    authority: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
     ticket: Mapped[Ticket] = relationship(back_populates="approval_requests")
 
@@ -172,5 +184,11 @@ class RoutingSettings(Base):
     shadow_mode: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     stuck_p75_override_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     stuck_p90_override_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    p_h: Mapped[float] = mapped_column(Float, default=0.80)
+    triage_delay_hours: Mapped[float] = mapped_column(Float, default=1.0)
+    triage_extra_hours: Mapped[float] = mapped_column(Float, default=10.0)
+    clarification_timeout_minutes: Mapped[int] = mapped_column(Integer, default=120)
+    triage_weekly_capacity_minutes: Mapped[int] = mapped_column(Integer, default=1200)
+    approval_at_creation_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

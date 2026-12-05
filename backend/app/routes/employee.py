@@ -1,6 +1,6 @@
 """Employee-owned intake, feedback, and reopen operations."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -8,11 +8,34 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import require_roles
 from app.experiment import stable_arm
-from app.models import AuditLog, IntakeEvent, Ticket, User
-from app.schemas import CSATRequest, EmployeeFeedbackResponse, IntakeStartResponse
+from app.models import AuditLog, IntakeEvent, RoutingSettings, Ticket, User
+from app.schemas import ClarifyRequest, CSATRequest, EmployeeFeedbackResponse, IntakeStartResponse
 from app.services.assignment import record_assignment
+from app.classifier import predict_team
+from app.ml.text import build_routing_text
 
 router = APIRouter(tags=["employee ticket workflows"])
+
+
+def resolve_clarification_timeout(db: Session, ticket: Ticket, now: datetime | None = None) -> bool:
+    """Resolve one expired clarification to the current best guess."""
+
+    if ticket.status != "clarifying" or ticket.clarifying_asked_at is None:
+        return False
+    timestamp = now or datetime.now(timezone.utc)
+    asked_at = ticket.clarifying_asked_at
+    if asked_at.tzinfo is None:
+        asked_at = asked_at.replace(tzinfo=timezone.utc)
+    settings = db.get(RoutingSettings, 1)
+    timeout_minutes = settings.clarification_timeout_minutes if settings else 120
+    if timestamp - asked_at < timedelta(minutes=timeout_minutes):
+        return False
+    ticket.status = "assigned"
+    ticket.clarifying_answered_at = timestamp
+    ticket.updated_at = timestamp
+    record_assignment(db, ticket, ticket.resolving_team, "model_medium_timeout", None, timestamp)
+    db.commit()
+    return True
 
 
 def _owned_ticket(db: Session, ticket_id: int, user: User) -> Ticket:
@@ -21,6 +44,7 @@ def _owned_ticket(db: Session, ticket_id: int, user: User) -> Ticket:
     ticket = db.get(Ticket, ticket_id)
     if ticket is None or ticket.employee_user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+    resolve_clarification_timeout(db, ticket)
     return ticket
 
 
@@ -42,6 +66,57 @@ def start_intake(
     db.commit()
     db.refresh(event)
     return IntakeStartResponse(event_id=event.id, experiment_arm=event.arm)
+
+
+@router.post("/tickets/{ticket_id}/clarify", response_model=EmployeeFeedbackResponse)
+def clarify_ticket(
+    ticket_id: int,
+    payload: ClarifyRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("employee")),
+) -> EmployeeFeedbackResponse:
+    """Answer the one team-specific medium-confidence clarification question."""
+
+    ticket = _owned_ticket(db, ticket_id, user)
+    if ticket.status != "clarifying":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket is not awaiting clarification")
+    now = datetime.now(timezone.utc)
+    text = build_routing_text(
+        ticket.category,
+        ticket.title,
+        ticket.need_answer,
+        ticket.affected_answer,
+        ticket.blocked_answer,
+        f"{ticket.description} {payload.answer}",
+    )
+    prediction = predict_team(text)
+    destination = prediction[0] if prediction else ticket.resolving_team
+    if destination:
+        ticket.resolving_team = destination
+        ticket.first_resolver_team = ticket.first_resolver_team or destination
+    ticket.status = "assigned"
+    ticket.clarifying_answer = payload.answer
+    ticket.clarifying_answered_at = now
+    ticket.updated_at = now
+    record_assignment(db, ticket, destination, "model_medium_clarified", user.id, now)
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            event_type="medium_ticket_clarified",
+            entity_type="ticket",
+            entity_id=str(ticket.id),
+            details_json=f'{{"answer":"{payload.answer[:500].replace(chr(34), chr(39))}"}}',
+        )
+    )
+    db.commit()
+    return EmployeeFeedbackResponse(
+        ticket_id=ticket.id,
+        status=ticket.status,
+        status_message="Your clarification was received and the ticket was routed.",
+        csat_score=ticket.csat_score,
+        csat_at=ticket.csat_at,
+        reopened_at=ticket.reopened_at,
+    )
 
 
 @router.post("/tickets/{ticket_id}/csat", response_model=EmployeeFeedbackResponse)
@@ -78,6 +153,52 @@ def submit_csat(
         csat_score=ticket.csat_score,
         csat_at=ticket.csat_at,
         reopened_at=ticket.reopened_at,
+    )
+
+
+@router.post("/tickets/{ticket_id}/still-stuck", response_model=EmployeeFeedbackResponse)
+def still_stuck(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("employee")),
+) -> EmployeeFeedbackResponse:
+    """Flag an open ticket once in every 24-hour window."""
+
+    ticket = _owned_ticket(db, ticket_id, user)
+    if ticket.status not in {"new", "triage", "assigned", "in_progress", "clarifying"}:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only an open ticket can be flagged")
+    now = datetime.now(timezone.utc)
+    recent = (
+        db.query(AuditLog)
+        .filter(
+            AuditLog.event_type == "employee_still_stuck",
+            AuditLog.entity_type == "ticket",
+            AuditLog.entity_id == str(ticket.id),
+        )
+        .order_by(AuditLog.created_at.desc())
+        .first()
+    )
+    if recent:
+        recent_at = recent.created_at
+        if recent_at.tzinfo is None:
+            recent_at = recent_at.replace(tzinfo=timezone.utc)
+        if now - recent_at < timedelta(hours=24):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Still stuck was reported less than 24 hours ago")
+    ticket.last_activity_at = now
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            event_type="employee_still_stuck",
+            entity_type="ticket",
+            entity_id=str(ticket.id),
+            details_json='{"level":"lead_alert"}',
+        )
+    )
+    db.commit()
+    return EmployeeFeedbackResponse(
+        ticket_id=ticket.id,
+        status=ticket.status,
+        status_message="The support team was notified that you are still waiting.",
     )
 
 

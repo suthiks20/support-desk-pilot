@@ -100,9 +100,18 @@ def train_model(
         confidences.append(confidence)
         correct.append(prediction == truth)
 
+    threshold_sweep_rows = threshold_sweep(confidences, correct)
+    chosen_high_threshold = choose_high_threshold(threshold_sweep_rows)
+    break_even = 0.70
+
     band_metrics: dict[str, dict[str, float | int]] = {}
     for name in ("high", "medium", "low"):
-        indexes = [index for index, value in enumerate(confidences) if _band(value) == name]
+        if name == "high":
+            indexes = [index for index, value in enumerate(confidences) if value >= chosen_high_threshold]
+        elif name == "medium":
+            indexes = [index for index, value in enumerate(confidences) if break_even <= value < chosen_high_threshold]
+        else:
+            indexes = [index for index, value in enumerate(confidences) if value < break_even]
         band_metrics[name] = {
             "count": len(indexes),
             "share": round(len(indexes) / len(test_labels), 4),
@@ -116,7 +125,8 @@ def train_model(
         "train_size": len(train_texts),
         "holdout_size": len(test_texts),
         "overall_accuracy": round(sum(correct) / len(correct), 4),
-        "thresholds": {"high": HIGH_CONFIDENCE, "medium": MEDIUM_CONFIDENCE},
+        "thresholds": {"high": chosen_high_threshold, "medium": break_even},
+        "threshold_sweep": threshold_sweep_rows,
         "confidence_bands": band_metrics,
         "reliability": _reliability_table(confidences, correct),
     }
@@ -124,6 +134,42 @@ def train_model(
     model_path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(artifact, model_path)
     return artifact
+
+
+def threshold_sweep(
+    confidences: list[float],
+    correct: list[bool],
+) -> list[dict[str, float | int]]:
+    """Return coverage and precision for thresholds 0.50 through 0.95."""
+
+    rows: list[dict[str, float | int]] = []
+    for step in range(50, 100, 5):
+        threshold = step / 100
+        indexes = [index for index, confidence in enumerate(confidences) if confidence >= threshold]
+        coverage = len(indexes) / len(confidences) if confidences else 0.0
+        precision = sum(correct[index] for index in indexes) / len(indexes) if indexes else 0.0
+        rows.append(
+            {
+                "threshold": round(threshold, 2),
+                "coverage": round(coverage, 4),
+                "precision": round(precision, 4),
+            }
+        )
+    return rows
+
+
+def choose_high_threshold(sweep: list[dict[str, float | int]]) -> float:
+    """Choose the lowest threshold meeting precision and coverage gates."""
+
+    eligible = [
+        row
+        for row in sorted(sweep, key=lambda item: float(item["threshold"]))
+        if float(row["threshold"]) >= 0.75
+    ]
+    for row in eligible:
+        if float(row["precision"]) >= 0.90 and float(row["coverage"]) >= 0.30:
+            return float(row["threshold"])
+    return 0.95
 
 
 def train_classifier(db: Session) -> int:

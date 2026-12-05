@@ -13,6 +13,7 @@ from app.routes.common import assert_resolver_team, load_ticket, serialize_staff
 from app.schemas import (
     ResolveTicketRequest,
     ApprovalResponse,
+    StatusUpdateRequest,
     ResolverHandoffRequest,
     ResolverConsultRequest,
     ResolverRerouteRequest,
@@ -187,6 +188,37 @@ def log_consult(
             entity_type="ticket",
             entity_id=str(ticket.id),
             details_json=json.dumps({"consult_team": payload.team, "note": payload.note}),
+        )
+    )
+    db.commit()
+    db.refresh(ticket)
+    return serialize_staff_ticket(ticket)
+
+
+@router.post("/tickets/{ticket_id}/status-update", response_model=StaffTicketResponse)
+def status_update(
+    ticket_id: int,
+    payload: StatusUpdateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("resolver", "admin")),
+) -> StaffTicketResponse:
+    """Post a resolver status update and reset last ticket activity."""
+
+    ticket = load_ticket(db, ticket_id)
+    assert_resolver_team(ticket, user)
+    if ticket.status not in ACTIVE_TICKET_STATUSES:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket is not open")
+    now = datetime.now(timezone.utc)
+    ticket.status_update_message = payload.message
+    ticket.last_activity_at = now
+    ticket.updated_at = now
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            event_type="resolver_status_update",
+            entity_type="ticket",
+            entity_id=str(ticket.id),
+            details_json=json.dumps({"message": payload.message}),
         )
     )
     db.commit()

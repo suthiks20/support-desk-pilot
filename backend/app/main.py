@@ -114,6 +114,8 @@ def serialize_ticket(ticket: Ticket) -> TicketResponse:
         csat_score=ticket.csat_score,
         csat_at=ticket.csat_at,
         reopened_at=ticket.reopened_at,
+        is_urgent=ticket.is_urgent,
+        status_update_message=ticket.status_update_message,
         created_at=ticket.created_at,
         updated_at=ticket.updated_at,
     )
@@ -194,6 +196,10 @@ def create_ticket(
         created_at=now,
         updated_at=now,
         parent_ticket_id=payload.parent_ticket_id,
+        is_urgent=payload.is_urgent,
+        device_info=(json.dumps({"device_type": payload.device_type, "os": payload.os_name}) if arm == "treatment" and (payload.device_type or payload.os_name) else None),
+        vpn_details=(json.dumps({"client_version": payload.vpn_client_version, "error_text": payload.vpn_error_text}) if arm == "treatment" and (payload.vpn_client_version or payload.vpn_error_text) else None),
+        last_activity_at=now,
     )
     db.add(ticket)
     db.flush()
@@ -218,12 +224,21 @@ def create_ticket(
         settings.legacy_other_team,
         get_shadow_mode(db),
     )
+    if arm == "treatment" and payload.access_request_confirmed == "no":
+        from app.routing import ACCESS_GRANT_TERMS
+        if ACCESS_GRANT_TERMS.search(routing_text):
+            route = type(route)(
+                "Human Triage", "Human Triage", route.confidence, "low", "unmarked_grant_triage", route.model_version
+            )
     is_triage = route.confidence_band == "low"
+    is_medium = route.confidence_band == "medium"
     ticket.resolving_team = None if is_triage else route.assigned_team
     ticket.first_resolver_team = None if is_triage else route.assigned_team
     ticket.confidence = route.confidence
     ticket.confidence_band = route.confidence_band
-    ticket.status = "triage" if is_triage else "assigned"
+    ticket.status = "triage" if is_triage else "clarifying" if is_medium else "assigned"
+    if is_medium:
+        ticket.clarifying_asked_at = now
     ticket.updated_at = datetime.now(timezone.utc)
     if is_triage:
         record_assignment(db, ticket, None, "triage_human", None, now)
