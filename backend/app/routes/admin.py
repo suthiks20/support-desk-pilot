@@ -8,11 +8,13 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import require_roles
-from app.models import AuditLog, RoutingSettings, User
+from app.models import ApprovalRequest, AuditLog, RoutingSettings, User
 from app.routing import get_break_even, get_confidence_thresholds, get_shadow_mode
 from app.classifier import load_classifier
 from app.services.gate import evaluate_week6_gate
 from app.schemas import (
+    ApprovalSettingsResponse,
+    ApprovalSettingsUpdate,
     AuditEventResponse,
     RoutingThresholdResponse,
     RoutingThresholdUpdate,
@@ -22,6 +24,52 @@ from app.schemas import (
 from app.services.stuck import get_stuck_thresholds, historical_thresholds
 
 router = APIRouter(prefix="/admin", tags=["administration"])
+
+
+@router.get("/approval-settings", response_model=ApprovalSettingsResponse)
+def read_approval_settings(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin")),
+) -> ApprovalSettingsResponse:
+    """Show whether privileged treatment approvals are created at intake."""
+
+    settings = db.get(RoutingSettings, 1)
+    waits = [
+        (approval.decided_at - approval.requested_at).total_seconds() / 3600
+        for approval in db.query(ApprovalRequest).all()
+        if approval.decided_at and approval.requested_at
+    ]
+    return ApprovalSettingsResponse(
+        approval_at_creation_enabled=settings.approval_at_creation_enabled if settings else True,
+        measured_wait_hours=round(sum(waits) / len(waits), 2) if waits else None,
+    )
+
+
+@router.put("/approval-settings", response_model=ApprovalSettingsResponse)
+def update_approval_settings(
+    payload: ApprovalSettingsUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("admin")),
+) -> ApprovalSettingsResponse:
+    """Persist approval timing policy and audit the change."""
+
+    settings = db.get(RoutingSettings, 1)
+    if settings is None:
+        settings = RoutingSettings(id=1)
+        db.add(settings)
+        db.flush()
+    settings.approval_at_creation_enabled = payload.approval_at_creation_enabled
+    settings.updated_by_user_id = user.id
+    settings.updated_at = datetime.now(timezone.utc)
+    db.add(AuditLog(
+        actor_user_id=user.id,
+        event_type="approval_settings_changed",
+        entity_type="routing_settings",
+        entity_id="1",
+        details_json=json.dumps(payload.model_dump()),
+    ))
+    db.commit()
+    return read_approval_settings(db, user)
 
 
 @router.get("/audit", response_model=list[AuditEventResponse])

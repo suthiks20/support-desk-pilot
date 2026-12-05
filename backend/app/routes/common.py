@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.models import Ticket, User
 from app.services.approvals import ticket_action_type
 from app.schemas import StaffTicketResponse
+import json
 
 
 def load_ticket(db: Session, ticket_id: int) -> Ticket:
@@ -38,6 +39,8 @@ def serialize_staff_ticket(ticket: Ticket, first_touch_at: datetime | None = Non
     created_at = ticket.created_at.replace(tzinfo=timezone.utc) if ticket.created_at.tzinfo is None else ticket.created_at
     age_minutes = max(0, int((now - created_at).total_seconds() // 60))
     approval_status = ticket.approval_requests[0].status if ticket.approval_requests else None
+    decision = ticket.routing_decisions[-1] if ticket.routing_decisions else None
+    suggestions = json.loads(decision.suggestions_json) if decision and decision.suggestions_json else []
     effective_touch = first_touch_at or ticket.first_touch_at
     return StaffTicketResponse(
         id=ticket.id,
@@ -61,4 +64,6 @@ def serialize_staff_ticket(ticket: Ticket, first_touch_at: datetime | None = Non
         age_minutes=age_minutes,
         first_touch_at=effective_touch,
         first_touch_alert=ticket.status == "triage" and effective_touch is None and age_minutes >= 60,
+        suggestions=suggestions,
+        is_urgent=ticket.is_urgent,
     )

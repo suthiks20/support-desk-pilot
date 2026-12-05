@@ -17,6 +17,7 @@ type PilotTicket = {
   parent_ticket_id: number | null;
   csat_score: number | null;
   reopened_at: string | null;
+  is_urgent?: boolean;
   clarification_question?: string | null;
   clarifying_asked_at?: string | null;
 };
@@ -110,6 +111,14 @@ export default function EmployeePortal({
       payload.affected_answer = String(form.get("affected_answer") ?? "");
       payload.blocked_answer = String(form.get("blocked_answer") ?? "");
       payload.access_request_confirmed = String(form.get("access_request_confirmed") ?? "");
+      const deviceType = String(form.get("device_type") ?? "").trim();
+      const osName = String(form.get("os_name") ?? "").trim();
+      const vpnClientVersion = String(form.get("vpn_client_version") ?? "").trim();
+      const vpnErrorText = String(form.get("vpn_error_text") ?? "").trim();
+      if (deviceType) payload.device_type = deviceType;
+      if (osName) payload.os_name = osName;
+      if (vpnClientVersion) payload.vpn_client_version = vpnClientVersion;
+      if (vpnErrorText) payload.vpn_error_text = vpnErrorText;
     }
     setSubmitting(true);
     setTicketError("");
@@ -225,6 +234,20 @@ export default function EmployeePortal({
                 <option value="">Choose one</option><option value="yes">Yes</option><option value="no">No</option><option value="not_sure">Not sure</option>
               </select>
             </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-medium text-[#38443b]">Device type (optional)
+                <input name="device_type" maxLength={80} className="mt-1.5 h-10 w-full rounded-lg border border-[#d6ded7] bg-white px-3" />
+              </label>
+              <label className="block text-sm font-medium text-[#38443b]">Operating system (optional)
+                <input name="os_name" maxLength={80} className="mt-1.5 h-10 w-full rounded-lg border border-[#d6ded7] bg-white px-3" />
+              </label>
+              <label className="block text-sm font-medium text-[#38443b]">VPN client version (optional)
+                <input name="vpn_client_version" maxLength={80} className="mt-1.5 h-10 w-full rounded-lg border border-[#d6ded7] bg-white px-3" />
+              </label>
+              <label className="block text-sm font-medium text-[#38443b]">VPN error text (optional)
+                <input name="vpn_error_text" maxLength={1000} className="mt-1.5 h-10 w-full rounded-lg border border-[#d6ded7] bg-white px-3" />
+              </label>
+            </div>
           </div>
         )}
         <label className="block text-sm font-medium text-[#38443b]">Follow-up to ticket # (optional)
@@ -256,6 +279,7 @@ export default function EmployeePortal({
                 <span className="rounded-full bg-[#edf3ee] px-2 py-1 text-xs font-medium capitalize text-[#245640]">{ticket.status}</span>
               </div>
               <p className="mt-2 text-sm text-[#647168]">{ticket.status_message}</p>
+              {ticket.is_urgent && <p className="mt-1 text-xs font-semibold text-[#a33f35]">Urgent / outage flagged</p>}
               {ticket.status === "clarifying" && ticket.clarification_question && <div className="mt-3 rounded-md border border-[#d6ded7] bg-[#f7faf7] p-3">
                 <p className="text-sm font-medium text-[#38443b]">{ticket.clarification_question}</p>
                 <label className="mt-2 block text-xs text-[#647168]">Your answer

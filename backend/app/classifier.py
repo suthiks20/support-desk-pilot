@@ -57,6 +57,18 @@ def predict_team(text: str) -> tuple[str, float, str] | None:
     return str(model.classes_[best_index]), float(probabilities[best_index]), str(artifact["version"])
 
 
+def predict_top_teams(text: str, limit: int = 3) -> list[tuple[str, float]]:
+    """Return up to three calibrated team suggestions ordered by confidence."""
+
+    artifact = load_classifier()
+    if artifact is None:
+        return []
+    model = artifact["model"]
+    probabilities = model.predict_proba([text])[0]
+    order = probabilities.argsort()[::-1][:limit]
+    return [(str(model.classes_[index]), float(probabilities[index])) for index in order]
+
+
 __all__ = [
     "MODEL_PATH",
     "MODEL_VERSION",
@@ -64,6 +76,7 @@ __all__ = [
     "load_classifier",
     "mask_sensitive_text",
     "predict_team",
+    "predict_top_teams",
     "train_classifier",
     "train_synthetic_classifier",
 ]

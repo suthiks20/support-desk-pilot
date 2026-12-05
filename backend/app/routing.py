@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from app.classifier import predict_team
+from app.classifier import predict_team, predict_top_teams
 from app.constants import HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
 from app.models import RoutingSettings
 from sqlalchemy.orm import Session
@@ -34,6 +34,7 @@ class RouteResult:
     confidence_band: str | None
     decision_type: str
     model_version: str | None
+    suggestions: tuple[tuple[str, float], ...] = ()
 
 
 def get_confidence_thresholds(db: Session) -> tuple[float, float]:
@@ -112,9 +113,9 @@ def route_ticket(
 
     suggested_team, confidence, model_version = prediction
     if shadow_mode:
-        return RouteResult(HUMAN_TRIAGE, suggested_team, confidence, "low", "shadow_mode_triage", model_version)
+        return RouteResult(HUMAN_TRIAGE, suggested_team, confidence, "low", "shadow_mode_triage", model_version, tuple(predict_top_teams(text)))
     if confidence >= high_threshold:
-        return RouteResult(suggested_team, suggested_team, confidence, "high", "auto_route", model_version)
+        return RouteResult(suggested_team, suggested_team, confidence, "high", "auto_route", model_version, tuple(predict_top_teams(text)))
     if confidence >= medium_threshold:
-        return RouteResult(suggested_team, suggested_team, confidence, "medium", "flagged_route", model_version)
-    return RouteResult(HUMAN_TRIAGE, suggested_team, confidence, "low", "confidence_triage", model_version)
+        return RouteResult(suggested_team, suggested_team, confidence, "medium", "flagged_route", model_version, tuple(predict_top_teams(text)))
+    return RouteResult(HUMAN_TRIAGE, suggested_team, confidence, "low", "confidence_triage", model_version, tuple(predict_top_teams(text)))

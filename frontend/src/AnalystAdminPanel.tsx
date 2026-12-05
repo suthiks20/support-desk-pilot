@@ -56,6 +56,8 @@ export type Decision = {
   resolution_mean_difference_ci: { estimate: number | null; lower: number | null; upper: number | null };
   reopen_difference_ci: { estimate: number | null; lower: number | null; upper: number | null };
 };
+export type ApprovalAudit = { id: number; ticket_id: number; employee_name: string; ticket_title: string; action_type: string; status: string; decision_note: string | null; context_summary?: string | null; authority?: string | null };
+export type ApprovalSettings = { approval_at_creation_enabled: boolean; measured_wait_hours: number | null };
 
 function formatRate(rate: number | null) {
   return rate === null ? "No closed tickets" : `${(rate * 100).toFixed(1)}%`;
@@ -74,6 +76,11 @@ export default function AnalystAdminPanel({
   onStuckThresholdChange,
   onSaveStuckThresholds,
   decision,
+  approvalAudit = [],
+  onAuditResult = () => undefined,
+  approvalSettings = null,
+  onApprovalSettingsChange = () => undefined,
+  onSaveApprovalSettings = () => undefined,
 }: {
   role: "analyst" | "admin";
   summary: Summary | null;
@@ -87,6 +94,11 @@ export default function AnalystAdminPanel({
   onStuckThresholdChange: (value: StuckThresholds) => void;
   onSaveStuckThresholds: () => void;
   decision: Decision | null;
+  approvalAudit?: ApprovalAudit[];
+  onAuditResult?: (id: number, ok: boolean) => void;
+  approvalSettings?: ApprovalSettings | null;
+  onApprovalSettingsChange?: (value: ApprovalSettings) => void;
+  onSaveApprovalSettings?: () => void;
 }) {
   return (
     <div>
@@ -189,6 +201,18 @@ export default function AnalystAdminPanel({
             <span className="text-[#778078]">{event.actor_username ?? "system"} · {new Date(event.created_at).toLocaleString()}</span>
           </li>)}
         </ul>
+      </div>}
+      {(role === "admin" || role === "analyst") && <div className="mt-7 border-t border-[#edf0ec] pt-5">
+        <h3 className="font-semibold">Weekly privileged audit sample</h3>
+        <p className="mt-1 text-xs text-[#778078]">Reproducible sample of decided approvals from the last seven days.</p>
+        {!approvalAudit.length && <p className="mt-2 text-sm text-[#778078]">No decided approvals in the sample window.</p>}
+        <ul className="mt-3 space-y-2">{approvalAudit.map((item) => <li key={item.id} className="rounded-md border border-[#dce3dc] p-3 text-xs"><p className="font-medium">Approval #{item.id} · {item.action_type.replaceAll("_", " ")} · {item.authority ?? "no authority"}</p><p className="mt-1 text-[#647168]">{item.context_summary ?? "No context"}</p><div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => onAuditResult(item.id, true)} className="rounded border border-[#d6ded7] px-2 py-1">Audit OK</button><button type="button" disabled={busy} onClick={() => onAuditResult(item.id, false)} className="rounded border border-[#d6ded7] px-2 py-1 text-[#a33f35]">Mark error</button></div></li>)}</ul>
+      </div>}
+      {role === "admin" && approvalSettings && <div className="mt-7 border-t border-[#edf0ec] pt-5">
+        <h3 className="font-semibold">Approval timing policy</h3>
+        <p className="mt-1 text-xs text-[#778078]">Measured approval wait: {approvalSettings.measured_wait_hours === null ? "no decided approvals" : `${approvalSettings.measured_wait_hours.toFixed(2)}h`} · deck rule: use only if the week-2 wait is about 2h or more.</p>
+        <label className="mt-3 flex items-center gap-3 text-sm font-medium"><input type="checkbox" checked={approvalSettings.approval_at_creation_enabled} onChange={(event) => onApprovalSettingsChange({ ...approvalSettings, approval_at_creation_enabled: event.target.checked })} className="size-4 accent-[#174c3d]" />Create treatment approvals at intake</label>
+        <button type="button" disabled={busy} onClick={onSaveApprovalSettings} className="mt-3 h-9 rounded-md bg-[#174c3d] px-3 text-sm font-medium text-white">Save approval policy</button>
       </div>}
       <p className="mt-4 text-xs leading-5 text-[#818a83]">{shadowReport?.label ?? "Shadow-mode estimate on synthetic data"}; seeded data is not evidence of a treatment effect.</p>
     </div>

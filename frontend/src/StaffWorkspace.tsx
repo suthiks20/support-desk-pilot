@@ -3,6 +3,8 @@ import { RefreshCw } from "lucide-react";
 import { apiRequest } from "./api";
 import AnalystAdminPanel, {
   type AuditEvent,
+  type ApprovalAudit,
+  type ApprovalSettings,
   type Decision,
   type ShadowReport,
   type StuckThresholds,
@@ -30,6 +32,9 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const [approvalAudit, setApprovalAudit] = useState<ApprovalAudit[]>([]);
+  const [approvalSettings, setApprovalSettings] = useState<ApprovalSettings | null>(null);
+  const [capacity, setCapacity] = useState<{ used_minutes: number; capacity_minutes: number; overflow_count: number } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -37,8 +42,11 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
       setError("");
       try {
         if (role === "triage_agent") {
-          const data = await apiRequest<StaffTicket[]>("/staff/triage/queue", {}, session.access_token);
-          if (active) setTickets(data);
+          const [data, budget] = await Promise.all([
+            apiRequest<StaffTicket[]>("/staff/triage/queue", {}, session.access_token),
+            apiRequest<{ used_minutes: number; capacity_minutes: number; overflow_count: number }>("/staff/triage/capacity", {}, session.access_token),
+          ]);
+          if (active) { setTickets(data); setCapacity(budget); }
         } else if (role === "resolver") {
           const data = await apiRequest<StaffTicket[]>("/staff/resolver/queue", {}, session.access_token);
           if (active) setTickets(data);
@@ -46,24 +54,28 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
           const data = await apiRequest<Approval[]>("/approvals", {}, session.access_token);
           if (active) setApprovals(data);
         } else if (role === "analyst") {
-          const [data, report, pilotDecision] = await Promise.all([
+          const [data, report, pilotDecision, sample] = await Promise.all([
             apiRequest<Summary>("/analytics/summary", {}, session.access_token),
             apiRequest<ShadowReport>("/analytics/shadow-report", {}, session.access_token),
             apiRequest<Decision>("/analytics/decision", {}, session.access_token),
+            apiRequest<ApprovalAudit[]>("/approvals/audit-sample", {}, session.access_token),
           ]);
           if (active) {
             setSummary(data);
             setShadowReport(report);
             setDecision(pilotDecision);
+            setApprovalAudit(sample);
           }
         } else if (role === "admin") {
-          const [metrics, settings, stuckSettings, events, report, pilotDecision] = await Promise.all([
+          const [metrics, settings, stuckSettings, events, report, pilotDecision, sample, approvalPolicy] = await Promise.all([
             apiRequest<Summary>("/analytics/summary", {}, session.access_token),
             apiRequest<Thresholds>("/admin/thresholds", {}, session.access_token),
             apiRequest<StuckThresholds>("/admin/stuck-thresholds", {}, session.access_token),
             apiRequest<AuditEvent[]>("/admin/audit", {}, session.access_token),
             apiRequest<ShadowReport>("/analytics/shadow-report", {}, session.access_token),
             apiRequest<Decision>("/analytics/decision", {}, session.access_token),
+            apiRequest<ApprovalAudit[]>("/approvals/audit-sample", {}, session.access_token),
+            apiRequest<ApprovalSettings>("/admin/approval-settings", {}, session.access_token),
           ]);
           if (active) {
             setSummary(metrics);
@@ -72,6 +84,8 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
             setAuditEvents(events);
             setShadowReport(report);
             setDecision(pilotDecision);
+            setApprovalAudit(sample);
+            setApprovalSettings(approvalPolicy);
           }
         }
       } catch (reason) {
@@ -143,6 +157,24 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
     );
   }
 
+  async function saveApprovalSettings() {
+    if (!approvalSettings) return;
+    await perform(
+      async () => {
+        const saved = await apiRequest<ApprovalSettings>("/admin/approval-settings", { method: "PUT", body: JSON.stringify(approvalSettings) }, session.access_token);
+        setApprovalSettings(saved);
+      },
+      "Approval policy saved and audited.",
+    );
+  }
+
+  function recordAuditResult(id: number, ok: boolean) {
+    void perform(
+      () => apiRequest(`/approvals/audit-sample/${id}/result`, { method: "POST", body: JSON.stringify({ ok, note: ok ? "Weekly sample check passed." : "Weekly sample found a privileged action error." }) }, session.access_token),
+      ok ? "Audit result recorded." : "Privileged error recorded; pilot decision will STOP.",
+    );
+  }
+
   const title = role === "triage_agent" ? "Triage queue"
     : role === "resolver" ? "Resolver team queue"
       : role === "approver" ? "Approval lane"
@@ -174,6 +206,7 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
         error={error}
         onAction={(action, success) => void perform(action, success)}
         onApprovalDecision={decideApproval}
+        capacity={capacity}
       />}
       {(role === "analyst" || role === "admin") && (
         <AnalystAdminPanel
@@ -189,6 +222,11 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
           stuckThresholds={stuckThresholds}
           onStuckThresholdChange={setStuckThresholds}
           onSaveStuckThresholds={() => void saveStuckThresholds()}
+          approvalAudit={approvalAudit}
+          onAuditResult={recordAuditResult}
+          approvalSettings={approvalSettings}
+          onApprovalSettingsChange={setApprovalSettings}
+          onSaveApprovalSettings={() => void saveApprovalSettings()}
         />
       )}
     </section>

@@ -146,6 +146,8 @@ class StaffTicketResponse(BaseModel):
     stuck_duration_hours: float | None = None
     stuck_p75_hours: float | None = None
     stuck_p90_hours: float | None = None
+    suggestions: list[dict[str, float | str]] = []
+    is_urgent: bool = False
 
 
 class TriageRouteRequest(BaseModel):
@@ -210,6 +212,13 @@ class ApprovalDecisionRequest(BaseModel):
     note: str = Field(min_length=3, max_length=1000)
 
 
+class ApprovalAuditResult(BaseModel):
+    """Analyst/admin result for a sampled privileged approval."""
+
+    ok: bool
+    note: str = Field(min_length=3, max_length=1000)
+
+
 class RoutingThresholdResponse(BaseModel):
     """Current confidence gates used for future treatment tickets."""
 
@@ -266,6 +275,19 @@ class StuckThresholdUpdate(BaseModel):
             if self.p75_override_hours >= self.p90_override_hours:
                 raise ValueError("P90 override must be greater than P75 override")
         return self
+
+
+class ApprovalSettingsResponse(BaseModel):
+    """Approval-at-creation setting and measured synthetic wait."""
+
+    approval_at_creation_enabled: bool
+    measured_wait_hours: float | None
+
+
+class ApprovalSettingsUpdate(BaseModel):
+    """Admin-controlled approval timing policy."""
+
+    approval_at_creation_enabled: bool
 
 
 class AuditEventResponse(BaseModel):

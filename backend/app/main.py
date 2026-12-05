@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.database import Base, SessionLocal, engine, get_db, upgrade_sqlite_schema
 from app.dependencies import get_current_user, require_roles
 from app.experiment import stable_arm
-from app.models import ApprovalRequest, RoutingDecision, Ticket, User
+from app.models import ApprovalRequest, RoutingDecision, RoutingSettings, Ticket, User
 from app.ml.text import build_routing_text
 from app.routing import get_confidence_thresholds, get_shadow_mode, route_ticket
 from app.routes import admin as admin_routes
@@ -27,6 +27,7 @@ from app.security import create_access_token, verify_password
 from app.services.assignment import record_assignment
 from app.services.approvals import create_approval_request
 from app.services.intake import submit_intake_event
+from app.services.triage import triage_capacity_state
 
 STATUS_MESSAGES = {
     "triage": "Your request is waiting for a support specialist to review it.",
@@ -219,6 +220,11 @@ def create_ticket(
         payload.blocked_answer if arm == "treatment" else None,
         payload.description,
     )
+    if arm == "treatment":
+        if payload.device_type or payload.os_name:
+            routing_text += f". Device type: {payload.device_type or 'not stated'}. OS: {payload.os_name or 'not stated'}"
+        if payload.vpn_client_version or payload.vpn_error_text:
+            routing_text += f". VPN client: {payload.vpn_client_version or 'not stated'}. VPN error: {payload.vpn_error_text or 'not stated'}"
     high_threshold, medium_threshold = get_confidence_thresholds(db)
     settings = get_settings()
     route = route_ticket(
@@ -236,7 +242,19 @@ def create_ticket(
             route = type(route)(
                 "Human Triage", "Human Triage", route.confidence, "low", "unmarked_grant_triage", route.model_version
             )
-    is_triage = route.confidence_band == "low"
+    capacity = triage_capacity_state(db, now)
+    if arm == "treatment" and route.confidence_band == "low" and route.decision_type != "unmarked_grant_triage":
+        if capacity["used_minutes"] >= capacity["capacity_minutes"]:
+            route = type(route)(
+                route.suggested_team,
+                route.suggested_team,
+                route.confidence,
+                "low",
+                "triage_overflow",
+                route.model_version,
+                route.suggestions,
+            )
+    is_triage = route.confidence_band == "low" and route.decision_type != "triage_overflow"
     is_medium = route.confidence_band == "medium"
     ticket.resolving_team = None if is_triage else route.assigned_team
     ticket.first_resolver_team = None if is_triage else route.assigned_team
@@ -265,9 +283,13 @@ def create_ticket(
             confidence=route.confidence,
             confidence_band=route.confidence_band,
             decision_type=route.decision_type,
+            suggestions_json=json.dumps(
+                [{"team": team, "confidence": confidence} for team, confidence in route.suggestions[:3]]
+            ) if route.suggestions else None,
         )
     )
-    if arm == "treatment":
+    settings_row = db.get(RoutingSettings, 1)
+    if arm == "treatment" and (settings_row is None or settings_row.approval_at_creation_enabled):
         create_approval_request(db, ticket, requested_at=now)
     db.commit()
     db.refresh(ticket)

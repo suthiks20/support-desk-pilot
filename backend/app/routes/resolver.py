@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.dependencies import require_roles
-from app.models import ApprovalRequest, AssignmentHistory, AuditLog, RoutingDecision, Ticket, User
+from app.models import ApprovalRequest, AssignmentHistory, AuditLog, RoutingDecision, RoutingSettings, Ticket, User
 from app.routes.common import assert_resolver_team, load_ticket, serialize_staff_ticket
 from app.routes.employee import sweep_clarification_timeouts
 from app.schemas import (
@@ -284,7 +284,8 @@ def request_control_approval(
 
     ticket = load_ticket(db, ticket_id)
     assert_resolver_team(ticket, user)
-    if ticket.experiment_arm != "control":
+    settings = db.get(RoutingSettings, 1)
+    if ticket.experiment_arm != "control" and (settings is None or settings.approval_at_creation_enabled):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Treatment approval is decided at ticket creation")
     if ticket.status != "in_progress":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Start work before requesting approval")

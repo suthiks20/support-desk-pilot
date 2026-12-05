@@ -1,7 +1,8 @@
 """Human-only approval decision lane; no provisioning operation exists here."""
 
 import json
-from datetime import datetime, timezone
+import random
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import case
@@ -10,9 +11,54 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import ApprovalRequest, AuditLog, Ticket, User
-from app.schemas import ApprovalDecisionRequest, ApprovalResponse
+from app.schemas import ApprovalAuditResult, ApprovalDecisionRequest, ApprovalResponse
 
 router = APIRouter(prefix="/approvals", tags=["human approvals"])
+
+
+@router.get("/audit-sample", response_model=list[ApprovalResponse])
+def audit_sample(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin", "analyst")),
+) -> list[ApprovalResponse]:
+    """Return a reproducible sample of decided approvals from the last seven days."""
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    decided = (
+        db.query(ApprovalRequest)
+        .options(joinedload(ApprovalRequest.ticket).joinedload(Ticket.employee))
+        .filter(ApprovalRequest.status != "pending", ApprovalRequest.decided_at >= cutoff)
+        .order_by(ApprovalRequest.id.asc())
+        .all()
+    )
+    today = datetime.now(timezone.utc).date()
+    iso_year, iso_week, _ = today.isocalendar()
+    generator = random.Random(f"{iso_year}-W{iso_week}")
+    selected = generator.sample(decided, min(20, len(decided)))
+    return [_response(request) for request in sorted(selected, key=lambda item: item.id)]
+
+
+@router.post("/audit-sample/{approval_id}/result")
+def record_audit_sample_result(
+    approval_id: int,
+    payload: ApprovalAuditResult,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("admin", "analyst")),
+) -> dict[str, object]:
+    """Record a privileged audit result and force the safety decision on errors."""
+
+    request = db.get(ApprovalRequest, approval_id)
+    if request is None or request.status == "pending":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Decided approval not found")
+    db.add(AuditLog(
+        actor_user_id=user.id,
+        event_type="privileged_action_error" if not payload.ok else "privileged_action_audit_ok",
+        entity_type="approval_request",
+        entity_id=str(approval_id),
+        details_json=json.dumps({"ok": payload.ok, "note": payload.note}),
+    ))
+    db.commit()
+    return {"approval_id": approval_id, "ok": payload.ok, "safety_stop": not payload.ok}
 
 
 def _response(request: ApprovalRequest) -> ApprovalResponse:

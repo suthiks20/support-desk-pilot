@@ -9,12 +9,23 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import AuditLog, RoutingDecision, Ticket, User
+from app.services.triage import triage_capacity_state
 from app.routes.common import load_ticket, serialize_staff_ticket
 from app.schemas import StaffTicketResponse, TriageRouteRequest
 from app.services.assignment import record_assignment
 from app.services.stuck import flag_queue_tickets
 
 router = APIRouter(prefix="/staff", tags=["staff workflows"])
+
+
+@router.get("/triage/capacity")
+def triage_capacity(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("triage_agent", "admin")),
+) -> dict[str, int]:
+    """Return the current ISO-week liaison budget and overflow count."""
+
+    return triage_capacity_state(db)
 
 
 def _first_touch_events(db: Session, ticket_ids: list[int]) -> dict[int, datetime]:
