@@ -41,8 +41,29 @@ def get_confidence_thresholds(db: Session) -> tuple[float, float]:
 
     settings = db.get(RoutingSettings, 1)
     if settings is None:
+        from app.classifier import load_classifier
+
+        artifact = load_classifier()
+        if artifact is not None:
+            thresholds = artifact["metrics"].get("thresholds", {})
+            return float(thresholds.get("high", HIGH_CONFIDENCE)), max(
+                MEDIUM_CONFIDENCE,
+                float(thresholds.get("medium", MEDIUM_CONFIDENCE)),
+            )
         return HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
-    return settings.high_threshold, settings.medium_threshold
+    medium = max(settings.p_h - settings.t_hours / settings.d_hours, MEDIUM_CONFIDENCE)
+    return settings.high_threshold, medium
+
+
+def get_break_even(db: Session) -> float:
+    """Return the confidence break-even from human accuracy and routing costs."""
+
+    settings = db.get(RoutingSettings, 1)
+    if settings is None:
+        return 0.80 - 1.0 / 10.0
+    if settings.d_hours <= 0:
+        raise ValueError("Routing extra-hours cost must be greater than zero")
+    return settings.p_h - settings.t_hours / settings.d_hours
 
 
 def get_shadow_mode(db: Session) -> bool:

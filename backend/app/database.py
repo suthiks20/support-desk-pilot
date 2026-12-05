@@ -72,8 +72,8 @@ def upgrade_sqlite_schema(database_engine=engine) -> None:
                 "stuck_p75_override_hours",
                 "stuck_p90_override_hours",
                 "p_h",
-                "triage_delay_hours",
-                "triage_extra_hours",
+                "t_hours",
+                "d_hours",
                 "clarification_timeout_minutes",
                 "triage_weekly_capacity_minutes",
                 "approval_at_creation_enabled",
@@ -81,8 +81,8 @@ def upgrade_sqlite_schema(database_engine=engine) -> None:
                 if name not in existing:
                     if name == "p_h":
                         definition = "FLOAT NOT NULL DEFAULT 0.80"
-                    elif name in {"triage_delay_hours", "triage_extra_hours"}:
-                        definition = "FLOAT NOT NULL DEFAULT " + ("1.0" if name == "triage_delay_hours" else "10.0")
+                    elif name in {"t_hours", "d_hours"}:
+                        definition = "FLOAT NOT NULL DEFAULT " + ("1.0" if name == "t_hours" else "10.0")
                     elif name in {"clarification_timeout_minutes", "triage_weekly_capacity_minutes"}:
                         definition = "INTEGER NOT NULL DEFAULT " + ("120" if name == "clarification_timeout_minutes" else "1200")
                     elif name == "approval_at_creation_enabled":

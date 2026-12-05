@@ -306,4 +306,5 @@ def main() -> None:
     if trained_count and artifact is not None:
         metrics = artifact["metrics"]
         print(f"Hold-out n={metrics['holdout_size']} accuracy={metrics['overall_accuracy']:.1%}")
+        print(f"Threshold sweep: {metrics['threshold_sweep']}")
         print(f"Confidence bands: {metrics['confidence_bands']}")

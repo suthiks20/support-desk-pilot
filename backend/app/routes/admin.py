@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import AuditLog, RoutingSettings, User
-from app.routing import get_confidence_thresholds, get_shadow_mode
+from app.routing import get_break_even, get_confidence_thresholds, get_shadow_mode
+from app.classifier import load_classifier
+from app.services.gate import evaluate_week6_gate
 from app.schemas import (
     AuditEventResponse,
     RoutingThresholdResponse,
@@ -56,10 +58,23 @@ def read_thresholds(
     """Read the confidence gates used on newly created treatment tickets."""
 
     high, medium = get_confidence_thresholds(db)
-    return RoutingThresholdResponse(high_threshold=high, medium_threshold=medium, shadow_mode=get_shadow_mode(db))
+    settings = db.get(RoutingSettings, 1)
+    p_h = settings.p_h if settings else 0.80
+    t_hours = settings.t_hours if settings else 1.0
+    d_hours = settings.d_hours if settings else 10.0
+    return RoutingThresholdResponse(
+        high_threshold=high,
+        medium_threshold=medium,
+        shadow_mode=get_shadow_mode(db),
+        p_h=p_h,
+        t_hours=t_hours,
+        d_hours=d_hours,
+        break_even=p_h - t_hours / d_hours,
+        gate_passed=bool(evaluate_week6_gate(load_classifier())["passed"]),
+    )
 
 
-@router.put("/thresholds", response_model=RoutingThresholdResponse)
+@router.put("/thresholds", response_model=RoutingThresholdResponse, response_model_exclude_unset=True)
 def update_thresholds(
     payload: RoutingThresholdUpdate,
     db: Session = Depends(get_db),
@@ -71,10 +86,34 @@ def update_thresholds(
     if settings is None:
         settings = RoutingSettings(id=1)
         db.add(settings)
+        db.flush()
     settings.high_threshold = payload.high_threshold
     settings.medium_threshold = payload.medium_threshold
+    if payload.shadow_mode is False:
+        gate = evaluate_week6_gate(load_classifier())
+        if not gate["passed"] and not payload.override_reason:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Week-6 gate has not passed; provide a written override reason",
+            )
+        if not gate["passed"]:
+            db.add(
+                AuditLog(
+                    actor_user_id=user.id,
+                    event_type="shadow_mode_override",
+                    entity_type="routing_settings",
+                    entity_id="1",
+                    details_json=json.dumps({"reason": payload.override_reason, "gate": gate}),
+                )
+            )
     if payload.shadow_mode is not None:
         settings.shadow_mode = payload.shadow_mode
+    if payload.p_h is not None:
+        settings.p_h = payload.p_h
+    if payload.t_hours is not None:
+        settings.t_hours = payload.t_hours
+    if payload.d_hours is not None:
+        settings.d_hours = payload.d_hours
     settings.updated_by_user_id = user.id
     settings.updated_at = datetime.now(timezone.utc)
     db.add(
@@ -87,11 +126,20 @@ def update_thresholds(
         )
     )
     db.commit()
-    return RoutingThresholdResponse(
-        high_threshold=settings.high_threshold,
-        medium_threshold=settings.medium_threshold,
-        shadow_mode=settings.shadow_mode,
-    )
+    response_data: dict[str, object] = {
+        "high_threshold": settings.high_threshold,
+        "medium_threshold": settings.medium_threshold,
+        "shadow_mode": settings.shadow_mode,
+    }
+    if any(value is not None for value in (payload.p_h, payload.t_hours, payload.d_hours)):
+        response_data.update(
+            p_h=settings.p_h,
+            t_hours=settings.t_hours,
+            d_hours=settings.d_hours,
+            break_even=settings.p_h - settings.t_hours / settings.d_hours,
+            gate_passed=bool(evaluate_week6_gate(load_classifier())["passed"]),
+        )
+    return RoutingThresholdResponse(**response_data)
 
 
 @router.get("/stuck-thresholds", response_model=StuckThresholdResponse)

@@ -39,7 +39,7 @@ export type Summary = {
   by_arm: Record<string, ArmMetrics>;
 };
 
-export type Thresholds = { high_threshold: number; medium_threshold: number; shadow_mode: boolean };
+export type Thresholds = { high_threshold: number; medium_threshold: number; shadow_mode: boolean; p_h?: number; t_hours?: number; d_hours?: number; break_even?: number; gate_passed?: boolean | null; override_reason?: string };
 export type StuckThresholds = {
   p75_hours: number;
   p90_hours: number;
@@ -139,10 +139,19 @@ export default function AnalystAdminPanel({
       </div>}
       {role === "admin" && thresholds && <div className="mt-7 border-t border-[#edf0ec] pt-5">
         <h3 className="font-semibold">Routing confidence gates</h3>
-        <p className="mt-1 text-xs text-[#778078]">Applies to new treatment tickets. Existing tickets are unchanged.</p>
+        <p className="mt-1 text-xs text-[#778078]">Applies to new treatment tickets. Existing tickets are unchanged. Break-even: {thresholds.break_even?.toFixed(2) ?? "0.70"} (p_h − t / d).</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="text-sm font-medium">High confidence
             <input aria-label="High confidence threshold" type="number" min="0.75" max="1" step="0.01" value={thresholds.high_threshold} onChange={(event) => onThresholdChange({ ...thresholds, high_threshold: Number(event.target.value) })} className="mt-1.5 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
+          </label>
+          <label className="text-sm font-medium">Human triage accuracy (p_h)
+            <input aria-label="Human triage accuracy" type="number" min="0.5" max="1" step="0.01" value={thresholds.p_h ?? 0.8} onChange={(event) => onThresholdChange({ ...thresholds, p_h: Number(event.target.value) })} className="mt-1.5 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
+          </label>
+          <label className="text-sm font-medium">Triage delay (hours)
+            <input aria-label="Triage delay hours" type="number" min="0.01" max="24" step="0.1" value={thresholds.t_hours ?? 1} onChange={(event) => onThresholdChange({ ...thresholds, t_hours: Number(event.target.value) })} className="mt-1.5 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
+          </label>
+          <label className="text-sm font-medium">Misroute cost (hours)
+            <input aria-label="Misroute cost hours" type="number" min="0.01" max="100" step="0.1" value={thresholds.d_hours ?? 10} onChange={(event) => onThresholdChange({ ...thresholds, d_hours: Number(event.target.value) })} className="mt-1.5 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
           </label>
           <label className="text-sm font-medium">Medium confidence
             <input aria-label="Medium confidence threshold" type="number" min="0.5" max="0.9" step="0.01" value={thresholds.medium_threshold} onChange={(event) => onThresholdChange({ ...thresholds, medium_threshold: Number(event.target.value) })} className="mt-1.5 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
@@ -152,6 +161,9 @@ export default function AnalystAdminPanel({
           <input type="checkbox" checked={thresholds.shadow_mode} onChange={(event) => onThresholdChange({ ...thresholds, shadow_mode: event.target.checked })} className="size-4 accent-[#174c3d]" />
           Shadow mode (model suggestions go to human triage)
         </label>
+        {!thresholds.shadow_mode && thresholds.gate_passed === false && <label className="mt-3 block text-sm font-medium">Written go-live override reason
+          <textarea aria-label="Go-live override reason" minLength={10} value={thresholds.override_reason ?? ""} onChange={(event) => onThresholdChange({ ...thresholds, override_reason: event.target.value })} className="mt-1.5 w-full rounded-md border border-[#d6ded7] px-3 py-2" />
+        </label>}
         {thresholds.medium_threshold >= thresholds.high_threshold && <p className="mt-2 flex items-center gap-2 text-sm text-[#a33f35]"><CircleAlert size={16} />High must be greater than medium.</p>}
         <button disabled={busy || thresholds.medium_threshold >= thresholds.high_threshold} onClick={onSaveThresholds} className="mt-4 h-10 rounded-md bg-[#174c3d] px-4 text-sm font-medium text-white disabled:opacity-50">Save thresholds</button>
       </div>}

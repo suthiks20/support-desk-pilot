@@ -213,6 +213,11 @@ class RoutingThresholdResponse(BaseModel):
     high_threshold: float
     medium_threshold: float
     shadow_mode: bool = True
+    p_h: float | None = None
+    t_hours: float | None = None
+    d_hours: float | None = None
+    break_even: float | None = None
+    gate_passed: bool | None = None
 
 
 class RoutingThresholdUpdate(BaseModel):
@@ -221,6 +226,10 @@ class RoutingThresholdUpdate(BaseModel):
     high_threshold: float = Field(ge=0.75, le=1.0)
     medium_threshold: float = Field(ge=0.5, le=0.9)
     shadow_mode: bool | None = None
+    p_h: float | None = Field(default=None, ge=0.5, le=1.0)
+    t_hours: float | None = Field(default=None, gt=0, le=24)
+    d_hours: float | None = Field(default=None, gt=0, le=100)
+    override_reason: str | None = Field(default=None, min_length=10, max_length=500)
 
     @model_validator(mode="after")
     def validate_order(self) -> Self:

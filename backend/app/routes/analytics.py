@@ -17,6 +17,7 @@ from app.services.assignment import misroute_status, ttfca_hours
 from app.services.buckets import compute_time_buckets
 from app.services.stats import bootstrap_treatment_control_difference, evaluate_pilot_decision
 from app.services.stuck import flag_queue_tickets
+from app.services.gate import evaluate_week6_gate
 
 router = APIRouter(prefix="/analytics", tags=["analyst reporting"])
 
@@ -30,20 +31,7 @@ def week6_gate(
     artifact = load_classifier()
     if artifact is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Synthetic model has not been trained")
-    metrics = artifact["metrics"]
-    high = metrics["confidence_bands"]["high"]
-    coverage = float(high["share"])
-    precision = high["precision"] if high["count"] else None
-    passed = coverage >= 0.30 and precision is not None and float(precision) >= 0.90
-    return {
-        "synthetic": True,
-        "passed": passed,
-        "minimum_coverage": 0.30,
-        "minimum_precision": 0.90,
-        "coverage": coverage,
-        "precision": precision,
-        "shadow_mode_default": True,
-    }
+    return evaluate_week6_gate(artifact)
 
 
 @router.get("/shadow-report")
