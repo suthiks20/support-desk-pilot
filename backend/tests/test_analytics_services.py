@@ -78,6 +78,53 @@ def test_time_buckets_remove_overlapping_approval_wait(db_session):
     ) == buckets.total_time == 20
 
 
+def test_clarification_delay_counts_toward_first_assignment_wait(db_session):
+    """Time spent awaiting the employee's clarification is not counted as active work."""
+
+    employee = User(
+        username="clarification_bucket_employee",
+        employee_id="CLARIFICATION-BUCKET",
+        display_name="Clarification Bucket Employee",
+        role="employee",
+        password_hash=hash_password("test-password"),
+    )
+    db_session.add(employee)
+    db_session.flush()
+    created = datetime.now(timezone.utc) - timedelta(hours=5)
+    ticket = Ticket(
+        employee_user_id=employee.id,
+        category="Other / unclear",
+        title="Clarification wait",
+        description="Waiting on one answer.",
+        experiment_arm="treatment",
+        status="assigned",
+        resolving_team="Network Access",
+        created_at=created,
+        updated_at=created + timedelta(hours=5),
+        clarifying_asked_at=created,
+        clarifying_answered_at=created + timedelta(hours=2),
+    )
+    db_session.add(ticket)
+    db_session.flush()
+    db_session.add(AssignmentHistory(
+        ticket_id=ticket.id,
+        team="Network Access",
+        kind="model_medium_clarified",
+        assigned_at=created + timedelta(hours=2),
+    ))
+    db_session.commit()
+    buckets = compute_time_buckets(db_session, ticket, as_of=created + timedelta(hours=5))
+    assert buckets.first_assignment_wait == 2
+    assert buckets.total_time == 5
+    assert sum((
+        buckets.first_assignment_wait,
+        buckets.wrong_queue_time,
+        buckets.approval_wait,
+        buckets.idle_time,
+        buckets.active_work,
+    )) == 5
+
+
 def test_cluster_bootstrap_is_reproducible_and_resamples_employee_groups():
     """The confidence interval uses stable employee clusters and fixed random seeds."""
 

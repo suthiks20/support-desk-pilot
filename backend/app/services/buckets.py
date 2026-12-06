@@ -81,6 +81,9 @@ def compute_time_buckets(
     real_assignments = [assignment for assignment in assignments if is_real_team(assignment.team)]
     first_assignment = real_assignments[0] if real_assignments else None
     first_wait = _hours(ticket.created_at, first_assignment.assigned_at) if first_assignment else total
+    if ticket.clarifying_asked_at:
+        clarification_end = ticket.clarifying_answered_at or end
+        first_wait = max(first_wait, min(total, _hours(ticket.clarifying_asked_at, clarification_end)))
     first_wait = min(total, first_wait)
     occupied: list[tuple[datetime, datetime]] = []
     if first_assignment:

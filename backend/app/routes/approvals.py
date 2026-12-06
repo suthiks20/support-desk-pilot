@@ -117,12 +117,7 @@ def decide_approval(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Approval has already been decided")
     if not request.context_summary:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Approval context is required")
-    required_authority_users = {
-        "network_owner": "demo_approver_network",
-        "security_owner": "demo_approver_security",
-    }
-    legacy_authorized = user.username.startswith("human_approver") or user.username == "demo_approver"
-    if user.role != "admin" and not legacy_authorized and user.username != required_authority_users.get(request.authority or ""):
+    if user.role != "admin" and user.authority != request.authority:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Approver is not authorized for this action")
     request.status = "approved" if payload.decision == "approve" else "rejected"
     request.decided_at = datetime.now(timezone.utc)

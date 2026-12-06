@@ -216,7 +216,7 @@ def test_control_other_misroute_handoff_counts_wrong_queue_time(client, db_sessi
     assert misroute_status(db_session, ticket) is True
     assert wrong_queue_hours(db_session, ticket) > 0
     analyst = create_user(db_session, "handoff_analyst", "analyst")
-    report = client.get("/analytics/summary", headers=login_headers(client, analyst.username))
+    report = client.get("/analytics/summary?scenario=pilot", headers=login_headers(client, analyst.username))
     assert report.status_code == 200
     assert report.json()["by_arm"]["control"]["misroute_rate"] == 1.0
 
@@ -228,6 +228,7 @@ def test_privileged_ticket_requires_human_approval_and_never_grants_access(clien
     employee.employee_id = "DEMO-EMPLOYEE"
     db_session.commit()
     approver = create_user(db_session, "human_approver", "approver")
+    approver.authority = "network_owner"
     resolver = create_user(db_session, "access_resolver", "resolver", "Network Access")
     employee_headers = login_headers(client, employee.username)
 
@@ -298,7 +299,11 @@ def test_privileged_ticket_requires_human_approval_and_never_grants_access(clien
     assert persisted_ticket.status != "closed"
     assert db_session.query(AuditLog).filter_by(event_type="approval_decision").count() == 1
     paths = client.get("/openapi.json").json()["paths"]
-    assert not any("grant" in path.casefold() or "provision" in path.casefold() for path in paths)
+    assert not any(
+        forbidden in path.casefold()
+        for path in paths
+        for forbidden in ("bulk-approve", "grant", "provision")
+    )
 
 
 def test_control_approval_is_requested_only_after_resolver_accepts(client, db_session):
@@ -400,7 +405,12 @@ def test_analyst_and_admin_views_are_protected_and_threshold_changes_audited(cli
     assert defaults.json()["shadow_mode"] is True
     updated = client.put(
         "/admin/thresholds",
-        json={"high_threshold": 0.92, "medium_threshold": 0.78, "shadow_mode": False},
+        json={
+            "high_threshold": 0.92,
+            "medium_threshold": 0.78,
+            "shadow_mode": False,
+            "override_reason": "Synthetic test exercises an explicit written go-live override.",
+        },
         headers=admin_headers,
     )
     assert updated.status_code == 200
@@ -464,12 +474,12 @@ def test_stuck_flags_are_in_staff_queues_and_admin_can_configure_them(client, db
 def test_shadow_report_is_labeled_and_checks_required_band_precision(client, db_session, monkeypatch):
     """The hold-out report is analyst/admin-only and reports precision gate results."""
 
-    from app.routes import analytics as analytics_routes
+    from app.routes import analytics_classifier as analytics_classifier_routes
 
     analyst = create_user(db_session, "shadow_analyst", "analyst")
     employee = create_user(db_session, "shadow_employee", "employee")
     monkeypatch.setattr(
-        analytics_routes,
+        analytics_classifier_routes,
         "load_classifier",
         lambda: {
             "version": "test-model",

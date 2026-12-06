@@ -39,7 +39,7 @@ def resolver_queue(
     query = (
         db.query(Ticket)
         .options(joinedload(Ticket.employee), joinedload(Ticket.approval_requests))
-        .filter(Ticket.status.in_(ACTIVE_TICKET_STATUSES))
+        .filter(Ticket.status.in_((*ACTIVE_TICKET_STATUSES, "clarifying")))
     )
     if user.role != "admin":
         if not user.team:

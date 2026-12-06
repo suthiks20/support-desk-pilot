@@ -36,6 +36,7 @@ def create_demo_users(db: Session, password: str) -> dict[str, list[User]]:
                 employee_id=f"DEMO-{username.upper()}",
                 display_name=f"Demo {role_authority.replace('_', ' ').title()}",
                 role="approver",
+                authority=role_authority,
                 password_hash=password_hash,
             )
         )

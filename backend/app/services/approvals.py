@@ -42,6 +42,7 @@ def create_approval_request(
     context_parts = [
         f"Needed: {ticket.need_answer or 'Synthetic human review'}",
         f"Affected: {ticket.affected_answer or 'Not stated'}",
+        f"Model confidence: {ticket.confidence:.3f}" if ticket.confidence is not None else "Model confidence: not available",
     ]
     if ticket.device_info:
         context_parts.append(f"Device: {ticket.device_info}")

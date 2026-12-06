@@ -19,10 +19,10 @@ def triage_capacity_state(db: Session, now: datetime | None = None) -> dict[str,
         db.query(RoutingDecision)
         .filter(
             RoutingDecision.created_at >= week_start,
-            RoutingDecision.decision_type.in_(("confidence_triage", "sensitive_triage", "triage_overflow")),
+            RoutingDecision.decision_type.in_(("confidence_triage", "triage_overflow")),
         )
         .all()
     )
-    used = sum(2 for decision in decisions if decision.decision_type != "triage_overflow")
+    used = sum(2 for decision in decisions if decision.decision_type == "confidence_triage")
     overflow = sum(1 for decision in decisions if decision.decision_type == "triage_overflow")
     return {"used_minutes": used, "capacity_minutes": capacity, "overflow_count": overflow}
