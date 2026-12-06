@@ -30,6 +30,9 @@ def read_calculator(
     stuck_savings_hours: float | None = Query(default=None, ge=0, le=20),
     repeat_savings_hours: float | None = Query(default=None, ge=0, le=20),
     target_hours: float = Query(default=10, gt=0, le=23.26),
+    access_share: float = Query(default=0.60, ge=0, le=1),
+    approval_wait_per_access_ticket: float | None = Query(default=None, ge=0, le=100),
+    approval_swap_threshold_hours: float = Query(default=3.5, ge=0, le=100),
 ) -> dict[str, object]:
     """Return scenario definitions and an estimate for the selected slider values."""
 
@@ -54,5 +57,8 @@ def read_calculator(
         stuck_savings_hours=stuck_savings_hours,
         repeat_savings_hours=repeat_savings_hours,
         target_hours=target_hours,
+        access_share=access_share,
+        approval_wait_per_access_ticket=approval_wait_per_access_ticket,
+        approval_swap_threshold_hours=approval_swap_threshold_hours,
     )
     return defaults

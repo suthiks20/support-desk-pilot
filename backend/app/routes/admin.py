@@ -11,19 +11,62 @@ from app.dependencies import require_roles
 from app.models import ApprovalRequest, AuditLog, RoutingSettings, User
 from app.routing import get_break_even, get_confidence_thresholds, get_shadow_mode
 from app.classifier import load_classifier
-from app.services.gate import evaluate_week6_gate
+from app.services.gate import evaluate_closed_ticket_gate
 from app.schemas import (
     ApprovalSettingsResponse,
     ApprovalSettingsUpdate,
     AuditEventResponse,
     RoutingThresholdResponse,
     RoutingThresholdUpdate,
+    RoutingWorkflowSettings,
     StuckThresholdResponse,
     StuckThresholdUpdate,
 )
 from app.services.stuck import get_stuck_thresholds, historical_thresholds
 
 router = APIRouter(prefix="/admin", tags=["administration"])
+
+
+@router.get("/routing-workflow-settings", response_model=RoutingWorkflowSettings)
+def read_routing_workflow_settings(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin")),
+) -> RoutingWorkflowSettings:
+    """Read clarification timeout and weekly liaison capacity settings."""
+
+    settings = db.get(RoutingSettings, 1)
+    return RoutingWorkflowSettings(
+        clarification_timeout_minutes=settings.clarification_timeout_minutes if settings else 120,
+        triage_weekly_capacity_minutes=settings.triage_weekly_capacity_minutes if settings else 1200,
+    )
+
+
+@router.put("/routing-workflow-settings", response_model=RoutingWorkflowSettings)
+def update_routing_workflow_settings(
+    payload: RoutingWorkflowSettings,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("admin")),
+) -> RoutingWorkflowSettings:
+    """Persist timeout and triage capacity controls and audit the change."""
+
+    settings = db.get(RoutingSettings, 1)
+    if settings is None:
+        settings = RoutingSettings(id=1)
+        db.add(settings)
+        db.flush()
+    settings.clarification_timeout_minutes = payload.clarification_timeout_minutes
+    settings.triage_weekly_capacity_minutes = payload.triage_weekly_capacity_minutes
+    settings.updated_by_user_id = user.id
+    settings.updated_at = datetime.now(timezone.utc)
+    db.add(AuditLog(
+        actor_user_id=user.id,
+        event_type="routing_workflow_settings_changed",
+        entity_type="routing_settings",
+        entity_id="1",
+        details_json=json.dumps(payload.model_dump()),
+    ))
+    db.commit()
+    return payload
 
 
 @router.get("/approval-settings", response_model=ApprovalSettingsResponse)
@@ -42,6 +85,7 @@ def read_approval_settings(
     return ApprovalSettingsResponse(
         approval_at_creation_enabled=settings.approval_at_creation_enabled if settings else True,
         measured_wait_hours=round(sum(waits) / len(waits), 2) if waits else None,
+        approval_swap_threshold_hours=settings.approval_swap_threshold_hours if settings else 3.5,
     )
 
 
@@ -59,6 +103,7 @@ def update_approval_settings(
         db.add(settings)
         db.flush()
     settings.approval_at_creation_enabled = payload.approval_at_creation_enabled
+    settings.approval_swap_threshold_hours = payload.approval_swap_threshold_hours
     settings.updated_by_user_id = user.id
     settings.updated_at = datetime.now(timezone.utc)
     db.add(AuditLog(
@@ -118,7 +163,7 @@ def read_thresholds(
         t_hours=t_hours,
         d_hours=d_hours,
         break_even=p_h - t_hours / d_hours,
-        gate_passed=bool(evaluate_week6_gate(load_classifier())["passed"]),
+        gate_passed=bool(evaluate_closed_ticket_gate(db, high)["passed"]),
     )
 
 
@@ -138,7 +183,7 @@ def update_thresholds(
     settings.high_threshold = payload.high_threshold
     settings.medium_threshold = payload.medium_threshold
     if payload.shadow_mode is False:
-        gate = evaluate_week6_gate(load_classifier())
+        gate = evaluate_closed_ticket_gate(db, payload.high_threshold)
         if not gate["passed"] and not payload.override_reason:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -185,7 +230,7 @@ def update_thresholds(
             t_hours=settings.t_hours,
             d_hours=settings.d_hours,
             break_even=settings.p_h - settings.t_hours / settings.d_hours,
-            gate_passed=bool(evaluate_week6_gate(load_classifier())["passed"]),
+            gate_passed=bool(evaluate_closed_ticket_gate(db, settings.high_threshold)["passed"]),
         )
     return RoutingThresholdResponse(**response_data)
 

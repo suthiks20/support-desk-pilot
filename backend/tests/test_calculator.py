@@ -57,3 +57,21 @@ def test_calculator_endpoint_accepts_slider_values(client):
     assert body["calculation"]["components"]["routing"] == 3.0
     assert body["calculation"]["overlap_percent"] == 0
     assert body["calculation"]["pilot_result_hours"] == 16.87
+
+
+def test_v12_approval_access_share_swap_threshold_and_funding_floor():
+    """Planning approval savings reconcile 8h access wait and 3.5h swap threshold."""
+
+    from app.services.calculator import calculate_impact
+
+    planning = calculate_impact("planning")
+    assert abs(planning["components"]["approval"] - 2.19) <= 0.02
+    assert abs(planning["removed_wait_per_vpn_ticket"] - 4.8) <= 0.02
+    assert abs(planning["approval_wait_per_access_ticket"] - 8.0) <= 0.02
+    assert abs(planning["funding_floor_per_vpn_before_overlap"] - 2.19) <= 0.02
+    assert abs(planning["funding_floor_per_vpn_after_overlap"] - 2.74) <= 0.02
+    assert abs(planning["lever_hours_at_swap_threshold_before_overlap"] - 1.5995) <= 0.02
+    assert abs(planning["lever_hours_at_swap_threshold_after_overlap"] - 1.28) <= 0.02
+    assert "funding-floor equivalent" in planning["funding_floor_note"]
+    assert abs(planning["approval_dropped_result_hours"] - 19.81) <= 0.1
+    assert abs(planning["approval_dropped_and_d_halved_result_hours"] - 21.06) <= 0.1

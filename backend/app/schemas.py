@@ -282,12 +282,21 @@ class ApprovalSettingsResponse(BaseModel):
 
     approval_at_creation_enabled: bool
     measured_wait_hours: float | None
+    approval_swap_threshold_hours: float = 3.5
 
 
 class ApprovalSettingsUpdate(BaseModel):
     """Admin-controlled approval timing policy."""
 
     approval_at_creation_enabled: bool
+    approval_swap_threshold_hours: float = Field(default=3.5, ge=0, le=100)
+
+
+class RoutingWorkflowSettings(BaseModel):
+    """Admin-controlled clarification timeout and weekly triage budget."""
+
+    clarification_timeout_minutes: int = Field(ge=1, le=1440)
+    triage_weekly_capacity_minutes: int = Field(ge=2, le=100000)
 
 
 class AuditEventResponse(BaseModel):

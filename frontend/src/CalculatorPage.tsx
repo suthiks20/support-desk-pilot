@@ -30,6 +30,13 @@ type Calculation = {
   commit_result_hours: number;
   stretch_result_hours: number;
   need_to_believe: Record<string, number>;
+  removed_wait_per_vpn_ticket?: number;
+  funding_floor_per_vpn_before_overlap?: number;
+  funding_floor_per_vpn_after_overlap?: number;
+  lever_hours_at_swap_threshold_before_overlap?: number;
+  lever_hours_at_swap_threshold_after_overlap?: number;
+  funding_floor_note?: string;
+  lever_funding_status?: Record<string, string>;
 };
 type CalculatorData = {
   synthetic: boolean;
@@ -56,6 +63,9 @@ export default function CalculatorPage({ onBack }: { onBack: () => void }) {
     idle: 1.2,
     overlap: 20,
     approvalLever: true,
+    accessShare: 0.60,
+    waitPerAccess: 8.0,
+    swapThreshold: 3.5,
   });
   const [targetHours, setTargetHours] = useState(10);
   const [busy, setBusy] = useState(false);
@@ -108,6 +118,9 @@ export default function CalculatorPage({ onBack }: { onBack: () => void }) {
       overlap_percent: String(inputs.overlap),
       approval_lever: String(inputs.approvalLever),
       target_hours: String(targetHours),
+      access_share: String(inputs.accessShare),
+      approval_wait_per_access_ticket: String(inputs.waitPerAccess),
+      approval_swap_threshold_hours: String(inputs.swapThreshold),
     });
     try {
       setData(await apiRequest<CalculatorData>(`/calculator?${params.toString()}`));
@@ -160,6 +173,9 @@ export default function CalculatorPage({ onBack }: { onBack: () => void }) {
           {range("idle", "Idle-ladder hours", 0, 10, 0.1, (v) => `${v.toFixed(1)}h`)}
           {range("overlap", "Overlap adjustment", 0, 40, 1, (v) => `${v.toFixed(0)}%`)}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={inputs.approvalLever} onChange={(event) => setInputs({ ...inputs, approvalLever: event.target.checked })} />VPN approval lever on</label>
+          {range("accessShare", "VPN access-ticket share", 0, 1, 0.01)}
+          {range("waitPerAccess", "Approval wait per access ticket", 0, 30, 0.1, (v) => `${v.toFixed(1)}h`)}
+          {range("swapThreshold", "Approval swap threshold", 0, 20, 0.1, (v) => `${v.toFixed(1)}h`)}
           <label className="block text-sm"><span className="flex justify-between"><span>Overall target</span><span>{targetHours.toFixed(1)}h</span></span>
             <input aria-label="Overall target hours" type="range" min="5" max="23.26" step="0.1" value={targetHours} onChange={(event) => setTargetHours(Number(event.target.value))} className="mt-2 w-full" />
           </label>
@@ -187,6 +203,11 @@ export default function CalculatorPage({ onBack }: { onBack: () => void }) {
             <li>All levers: {result.need_to_believe.all_levers_with_overlap_and_recovery.toFixed(0)}h d</li>
             <li>Fitted-line bound: {result.need_to_believe.fitted_line_bound.toFixed(0)}h d</li>
           </ul>
+          <h3 className="mt-4 font-semibold">Funding reconciliation</h3>
+          <p className="text-sm">Removed wait / VPN ticket: {(result.removed_wait_per_vpn_ticket ?? 0).toFixed(2)}h · floor before overlap: {(result.funding_floor_per_vpn_before_overlap ?? 0).toFixed(2)}h · after overlap: {(result.funding_floor_per_vpn_after_overlap ?? 0).toFixed(2)}h</p>
+          <p className="text-sm">{result.funding_floor_note ?? "Funding-floor reconciliation is loading."}</p>
+          <p className="text-sm">Lever at threshold: {(result.lever_hours_at_swap_threshold_before_overlap ?? 0).toFixed(2)}h before overlap / {(result.lever_hours_at_swap_threshold_after_overlap ?? 0).toFixed(2)}h after.</p>
+          <p className="text-sm">Lever status: {Object.entries(result.lever_funding_status ?? {}).map(([name, status]) => `${name} ${status}`).join(" · ")}</p>
         </section>}
       </>}
     </div>

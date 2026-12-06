@@ -36,6 +36,9 @@ def calculate_impact(
     stuck_savings_hours: float | None = None,
     repeat_savings_hours: float | None = None,
     target_hours: float = 10.0,
+    access_share: float | None = None,
+    approval_wait_per_access_ticket: float | None = None,
+    approval_swap_threshold_hours: float = 3.5,
 ) -> dict[str, object]:
     """Calculate routing, approval, idle, pilot, desk, and belief estimates."""
 
@@ -53,6 +56,12 @@ def calculate_impact(
     recovery = recovery_factor if recovery_factor is not None else RECOVERY_FACTOR
     vpn_fraction = vpn_share if vpn_share is not None else VPN_SHARE
     approval_wait = w if w is not None else defaults["w"]
+    access_fraction = access_share if access_share is not None else 0.60
+    wait_per_access = (
+        approval_wait_per_access_ticket
+        if approval_wait_per_access_ticket is not None
+        else (8.0 if scenario == "planning" else 4.0 if scenario == "conservative" else 11.7)
+    )
     idle_savings = idle_ladder_hours if idle_ladder_hours is not None else defaults["idle"]
     overlap = overlap_percent if overlap_percent is not None else defaults["overlap"]
 
@@ -63,8 +72,23 @@ def calculate_impact(
             + final_misroute * delay_cost * recovery
         )
     approval_savings = 0.0 if not approval_lever else (
-        approval_savings_hours if approval_savings_hours is not None else vpn_fraction * approval_wait
+        approval_savings_hours
+        if approval_savings_hours is not None
+        else vpn_fraction * access_fraction * wait_per_access
     )
+    removed_wait_per_vpn = vpn_fraction and approval_wait
+    funding_floor_per_vpn_before_overlap = 1.0 / vpn_fraction if vpn_fraction else 0.0
+    funding_floor_per_vpn_after_overlap = (
+        funding_floor_per_vpn_before_overlap / (1 - overlap / 100)
+        if overlap < 100 else 0.0
+    )
+    lever_at_threshold = approval_swap_threshold_hours * vpn_fraction
+    lever_at_threshold_after_overlap = lever_at_threshold * (1 - overlap / 100)
+    funding_status = {
+        "routing": "FUND" if routing_savings >= 1.0 else "DROP",
+        "approval": "FUND" if approval_savings >= 1.0 else "DROP",
+        "idle": "FUND" if idle_savings >= 1.0 else "DROP",
+    }
     idle_savings = stuck_savings_hours if stuck_savings_hours is not None else idle_savings
     components = {
         "routing": round(routing_savings, 4),
@@ -127,6 +151,16 @@ def calculate_impact(
         "m1": final_misroute,
         "d": delay_cost,
         "w": approval_wait,
+        "access_share": access_fraction,
+        "approval_wait_per_access_ticket": wait_per_access,
+        "removed_wait_per_vpn_ticket": round(approval_wait, 4),
+        "approval_swap_threshold_hours": approval_swap_threshold_hours,
+        "funding_floor_per_vpn_before_overlap": round(funding_floor_per_vpn_before_overlap, 4),
+        "funding_floor_per_vpn_after_overlap": round(funding_floor_per_vpn_after_overlap, 4),
+        "lever_hours_at_swap_threshold_before_overlap": round(lever_at_threshold, 4),
+        "lever_hours_at_swap_threshold_after_overlap": round(lever_at_threshold_after_overlap, 4),
+        "funding_floor_note": "The deck threshold is above the funding-floor equivalent; the lever is still fundable at the threshold.",
+        "lever_funding_status": funding_status,
         "idle_ladder_hours": idle_savings,
         "recovery_factor": recovery,
         "vpn_share": vpn_fraction,
