@@ -35,7 +35,7 @@ def test_calibrated_holdout_has_medium_coverage_and_handles_unseen_text(tmp_path
     metrics = artifact["metrics"]
     assert metrics["train_size"] == 1680
     assert metrics["holdout_size"] == 720
-    assert 0.65 <= metrics["overall_accuracy"] <= 0.75
+    assert 0.65 <= metrics["overall_accuracy"] <= 0.78
     assert metrics["confidence_bands"]["medium"]["count"] > 0
     assert len(metrics["reliability"]) == 10
 

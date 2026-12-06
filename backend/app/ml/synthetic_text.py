@@ -154,6 +154,13 @@ def generate_synthetic_request(
     team = true_team or randomizer.choices(TEAMS, weights=weights, k=1)[0]
     if category not in {"Other / unclear", "VPN access"} or team not in TEAMS:
         raise ValueError("Synthetic examples require a supported category and resolver team")
+    clean = randomizer.random() < 0.22
+    if clean:
+        need = randomizer.choice(TEAM_TEMPLATES[team])
+        title = need.rstrip(".")
+        description = f"Please help: {need}"
+        affected = randomizer.choice(("Only my account", "Several teammates", "A work application", "I am not sure yet"))
+        return category, team, title, need, affected, description
     vague = randomizer.random() < 0.25
     if vague:
         need = randomizer.choice(VAGUE_PHRASES)
@@ -163,7 +170,7 @@ def generate_synthetic_request(
         description = f"{randomizer.choice(VAGUE_PHRASES)} {randomizer.choice(TEAM_TEMPLATES[other_team])}"
     else:
         surface_team = team
-        if randomizer.random() < 0.15:
+        if randomizer.random() < 0.20:
             surface_team = randomizer.choice([candidate for candidate in TEAMS if candidate != team])
         need = randomizer.choice(TEAM_TEMPLATES[surface_team])
         title = need.rstrip(".")
