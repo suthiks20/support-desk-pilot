@@ -120,10 +120,11 @@ def test_lifespan_seeds_when_requested_and_trains_missing_model(monkeypatch):
     monkeypatch.setattr(classifier, "load_classifier", lambda: None)
     monkeypatch.setattr(classifier, "train_classifier", lambda db: 0)
     monkeypatch.setattr(classifier, "train_synthetic_classifier", lambda: calls.append("train") or 3500)
+    monkeypatch.setattr(main, "initialize_routing_settings", lambda db: calls.append("settings"))
 
     async def run_lifespan():
         async with main.lifespan(main.app):
             pass
 
     asyncio.run(run_lifespan())
-    assert calls == ["seed:synthetic-demo-password", "train"]
+    assert calls == ["seed:synthetic-demo-password", "train", "settings"]

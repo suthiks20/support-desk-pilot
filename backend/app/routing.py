@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from app.classifier import predict_team, predict_top_teams
 from app.constants import HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
 from app.models import RoutingSettings
-from app.services.thresholds import choose_medium_threshold
+from app.services.thresholds import resolve_confidence_thresholds
 from sqlalchemy.orm import Session
 
 HUMAN_TRIAGE = "Human Triage"
@@ -39,21 +39,56 @@ class RouteResult:
 
 
 def get_confidence_thresholds(db: Session) -> tuple[float, float]:
-    """Read admin thresholds, using the pilot defaults when not yet configured."""
+    """Resolve the shared routing thresholds from settings or the trained artifact."""
 
     settings = db.get(RoutingSettings, 1)
-    if settings is None:
-        from app.classifier import load_classifier
+    if settings is not None:
+        return resolve_confidence_thresholds(
+            p_h=settings.p_h,
+            t_hours=settings.t_hours,
+            d_hours=settings.d_hours,
+            configured_high=settings.high_threshold,
+            configured_medium=settings.medium_threshold,
+        )
 
-        artifact = load_classifier()
-        if artifact is not None:
-            thresholds = artifact["metrics"].get("thresholds", {})
-            return float(thresholds.get("high", HIGH_CONFIDENCE)), max(
-                MEDIUM_CONFIDENCE,
-                float(thresholds.get("medium", MEDIUM_CONFIDENCE)),
-            )
-        return HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
-    return settings.high_threshold, choose_medium_threshold(settings.p_h, settings.t_hours, settings.d_hours)
+    from app.classifier import load_classifier
+
+    artifact = load_classifier()
+    metrics = artifact["metrics"] if artifact is not None else {}
+    sweep = metrics.get("threshold_sweep")
+    return resolve_confidence_thresholds(
+        sweep=sweep if isinstance(sweep, list) and sweep else None,
+        artifact_thresholds=metrics.get("thresholds"),
+    )
+
+
+def initialize_routing_settings(db: Session) -> RoutingSettings:
+    """Create the default settings row using the trained artifact's thresholds."""
+
+    settings = db.get(RoutingSettings, 1)
+    if settings is not None:
+        return settings
+
+    from app.classifier import load_classifier
+
+    artifact = load_classifier()
+    metrics = artifact["metrics"] if artifact is not None else {}
+    sweep = metrics.get("threshold_sweep")
+    high, medium = resolve_confidence_thresholds(
+        sweep=sweep if isinstance(sweep, list) and sweep else None,
+        artifact_thresholds=metrics.get("thresholds"),
+    )
+    settings = RoutingSettings(
+        id=1,
+        high_threshold=high,
+        medium_threshold=medium,
+        p_h=0.80,
+        t_hours=1.0,
+        d_hours=10.0,
+    )
+    db.add(settings)
+    db.commit()
+    return settings
 
 
 def get_break_even(db: Session) -> float:

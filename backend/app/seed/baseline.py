@@ -6,9 +6,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import Base, SessionLocal, engine
+from app.database import Base, SessionLocal, engine, upgrade_sqlite_schema
 from app.ml.synthetic_text import OTHER_TEAM_WEIGHTS, TEAMS, VPN_TEAM_WEIGHTS, generate_synthetic_request
 from app.models import ApprovalRequest, AssignmentHistory, IntakeEvent, Ticket, User
+from app.routing import get_confidence_thresholds, initialize_routing_settings
 from app.seed.users import create_demo_users
 
 DEFAULT_TICKET_COUNT = 3500
@@ -295,14 +296,18 @@ def main() -> None:
     if configured_password is None:
         raise SystemExit("Set SUPPORT_DESK_DEMO_PASSWORD before seeding the demo database")
     Base.metadata.create_all(bind=engine)
+    upgrade_sqlite_schema(engine)
     with SessionLocal() as db:
         populate_database(db, configured_password.get_secret_value())
         print_baseline_summary(db)
         from app.classifier import load_classifier, train_classifier
 
         trained_count = train_classifier(db)
+        initialize_routing_settings(db)
+        thresholds = get_confidence_thresholds(db)
         artifact = load_classifier()
     print(f"Seeded {DEFAULT_TICKET_COUNT} synthetic baseline tickets.")
+    print(f"Routing thresholds: high={thresholds[0]:.2f} medium={thresholds[1]:.2f}")
     if trained_count and artifact is not None:
         metrics = artifact["metrics"]
         print(f"Hold-out n={metrics['holdout_size']} accuracy={metrics['overall_accuracy']:.1%}")

@@ -117,6 +117,16 @@ TEAM_TEMPLATES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+TEAM_HINTS: dict[str, tuple[str, ...]] = {
+    "Network Access": ("connection", "network", "VPN"),
+    "Identity and Access": ("account", "sign-in", "password"),
+    "Endpoint Support": ("laptop", "computer", "device"),
+    "Software Packaging": ("application", "software", "install"),
+    "Security Operations": ("security", "alert", "message"),
+    "HR Systems": ("portal", "employee", "leave"),
+    "Finance Apps": ("report", "expense", "invoice"),
+}
+
 VAGUE_PHRASES = (
     "Something is not working the way I expected.",
     "Could someone help me figure out where this request belongs?",
@@ -154,27 +164,34 @@ def generate_synthetic_request(
     team = true_team or randomizer.choices(TEAMS, weights=weights, k=1)[0]
     if category not in {"Other / unclear", "VPN access"} or team not in TEAMS:
         raise ValueError("Synthetic examples require a supported category and resolver team")
-    clean = randomizer.random() < 0.22
+    clean = randomizer.random() < 0.35
     if clean:
         need = randomizer.choice(TEAM_TEMPLATES[team])
         title = need.rstrip(".")
         description = f"Please help: {need}"
         affected = randomizer.choice(("Only my account", "Several teammates", "A work application", "I am not sure yet"))
         return category, team, title, need, affected, description
-    vague = randomizer.random() < 0.25
+    vague = randomizer.random() < 0.385
     if vague:
         need = randomizer.choice(VAGUE_PHRASES)
         title = randomizer.choice(("Help needed with a work issue", "Request for support", "Unexpected problem"))
         other_teams = [candidate for candidate in TEAMS if candidate != team]
         other_team = randomizer.choice(other_teams)
         description = f"{randomizer.choice(VAGUE_PHRASES)} {randomizer.choice(TEAM_TEMPLATES[other_team])}"
+        affected = randomizer.choice(("Only my account", "Several teammates", "A work application", "I am not sure yet"))
+        return category, team, title, need, affected, description
+
+    if randomizer.random() < 0.75:
+        need = randomizer.choice(TEAM_HINTS[team])
+        title = randomizer.choice(("Help needed with a work issue", "Request for support", "Unexpected problem"))
+        signal = randomizer.choice(TEAM_TEMPLATES[team])
+        description = f"{randomizer.choice(('I noticed this today:', 'Could someone check this?', 'One detail may help:'))} {signal}"
     else:
-        surface_team = team
-        if randomizer.random() < 0.20:
-            surface_team = randomizer.choice([candidate for candidate in TEAMS if candidate != team])
-        need = randomizer.choice(TEAM_TEMPLATES[surface_team])
-        title = need.rstrip(".")
-        description = f"{randomizer.choice(('Please help:', 'I noticed this today:', 'Could someone check this?'))} {need}"
+        need = randomizer.choice(TEAM_HINTS[team])
+        title = randomizer.choice(("Help needed with a work issue", "Request for support", "Unexpected problem"))
+        other_teams = [candidate for candidate in TEAMS if candidate != team]
+        other_team = randomizer.choice(other_teams)
+        description = f"I may need help with this. {randomizer.choice(TEAM_TEMPLATES[other_team])}"
     affected = randomizer.choice(("Only my account", "Several teammates", "A work application", "I am not sure yet"))
     if randomizer.random() < 0.12:
         description = description.replace("application", "applicaton", 1)

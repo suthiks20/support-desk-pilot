@@ -14,7 +14,7 @@ from app.dependencies import get_current_user, require_roles
 from app.experiment import stable_arm
 from app.models import ApprovalRequest, RoutingDecision, RoutingSettings, Ticket, User
 from app.ml.text import build_routing_text
-from app.routing import get_confidence_thresholds, get_shadow_mode, route_ticket
+from app.routing import get_confidence_thresholds, get_shadow_mode, initialize_routing_settings, route_ticket
 from app.routes import admin as admin_routes
 from app.routes import analytics as analytics_routes
 from app.routes import analytics_classifier as analytics_classifier_routes
@@ -54,6 +54,8 @@ async def lifespan(_: FastAPI):
             trained_count = train_classifier(db)
         if not trained_count:
             train_synthetic_classifier()
+    with SessionLocal() as db:
+        initialize_routing_settings(db)
     yield
 
 

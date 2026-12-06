@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import ApprovalRequest, AuditLog, RoutingSettings, User
-from app.routing import get_break_even, get_confidence_thresholds, get_shadow_mode
+from app.routing import get_break_even, get_confidence_thresholds, get_shadow_mode, initialize_routing_settings
 from app.classifier import load_classifier
 from app.services.gate import evaluate_closed_ticket_gate
 from app.schemas import (
@@ -51,9 +51,7 @@ def update_routing_workflow_settings(
 
     settings = db.get(RoutingSettings, 1)
     if settings is None:
-        settings = RoutingSettings(id=1)
-        db.add(settings)
-        db.flush()
+        settings = initialize_routing_settings(db)
     settings.clarification_timeout_minutes = payload.clarification_timeout_minutes
     settings.triage_weekly_capacity_minutes = payload.triage_weekly_capacity_minutes
     settings.updated_by_user_id = user.id
@@ -99,9 +97,7 @@ def update_approval_settings(
 
     settings = db.get(RoutingSettings, 1)
     if settings is None:
-        settings = RoutingSettings(id=1)
-        db.add(settings)
-        db.flush()
+        settings = initialize_routing_settings(db)
     settings.approval_at_creation_enabled = payload.approval_at_creation_enabled
     settings.approval_swap_threshold_hours = payload.approval_swap_threshold_hours
     settings.updated_by_user_id = user.id
@@ -177,9 +173,7 @@ def update_thresholds(
 
     settings = db.get(RoutingSettings, 1)
     if settings is None:
-        settings = RoutingSettings(id=1)
-        db.add(settings)
-        db.flush()
+        settings = initialize_routing_settings(db)
     settings.high_threshold = payload.high_threshold
     settings.medium_threshold = payload.medium_threshold
     if payload.shadow_mode is False:

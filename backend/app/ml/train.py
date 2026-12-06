@@ -12,23 +12,14 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sqlalchemy.orm import Session
 
-from app.constants import HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
 from app.ml.text import build_routing_text
 from app.models import Ticket
 from app.services.thresholds import choose_high_threshold as choose_shared_high_threshold
+from app.services.thresholds import confidence_band_metrics
+from app.services.thresholds import resolve_confidence_thresholds
 
-MODEL_VERSION = "synthetic-tfidf-logreg-calibrated-v2"
+MODEL_VERSION = "synthetic-tfidf-logreg-calibrated-v3"
 MODEL_PATH = Path(__file__).resolve().parents[2] / "artifacts" / "team_classifier.joblib"
-
-
-def _band(confidence: float) -> str:
-    """Map a calibrated probability to the configured confidence band."""
-
-    if confidence >= HIGH_CONFIDENCE:
-        return "high"
-    if confidence >= MEDIUM_CONFIDENCE:
-        return "medium"
-    return "low"
 
 
 def _reliability_table(confidences: list[float], correct: list[bool], bins: int = 10) -> list[dict[str, float | int]]:
@@ -77,7 +68,7 @@ def train_model(
         stratify=labels,
     )
     calibrated = CalibratedClassifierCV(
-        estimator=LogisticRegression(max_iter=1000, random_state=seed),
+        estimator=LogisticRegression(C=0.08, max_iter=1000, random_state=seed),
         method="sigmoid",
         cv=3,
     )
@@ -102,24 +93,9 @@ def train_model(
         correct.append(prediction == truth)
 
     threshold_sweep_rows = threshold_sweep(confidences, correct)
-    chosen_high_threshold = choose_high_threshold(threshold_sweep_rows)
-    break_even = 0.70
-    medium_threshold = break_even
+    chosen_high_threshold, medium_threshold = resolve_confidence_thresholds(threshold_sweep_rows)
 
-    band_metrics: dict[str, dict[str, float | int]] = {}
-    for name in ("high", "medium", "low"):
-        if name == "high":
-            indexes = [index for index, value in enumerate(confidences) if value >= chosen_high_threshold]
-        elif name == "medium":
-            indexes = [index for index, value in enumerate(confidences) if break_even <= value < chosen_high_threshold]
-        else:
-            indexes = [index for index, value in enumerate(confidences) if value < break_even]
-        band_metrics[name] = {
-            "count": len(indexes),
-            "share": round(len(indexes) / len(test_labels), 4),
-            "precision": round(sum(correct[index] for index in indexes) / len(indexes), 4) if indexes else 0.0,
-            "coverage": round(len(indexes) / len(test_labels), 4),
-        }
+    band_metrics = confidence_band_metrics(confidences, correct, chosen_high_threshold, medium_threshold)
     metrics = {
         "synthetic": True,
         "label": "Shadow-mode estimate on synthetic data",
@@ -131,6 +107,8 @@ def train_model(
         "threshold_sweep": threshold_sweep_rows,
         "confidence_bands": band_metrics,
         "reliability": _reliability_table(confidences, correct),
+        "holdout_confidences": confidences,
+        "holdout_correct": correct,
     }
     artifact = {"model": pipeline, "version": MODEL_VERSION, "metrics": metrics}
     model_path.parent.mkdir(parents=True, exist_ok=True)
@@ -161,8 +139,9 @@ def threshold_sweep(
 
 
 def choose_high_threshold(sweep: list[dict[str, float | int]]) -> float:
-    """Choose the lowest threshold meeting precision and coverage gates."""
-    return choose_shared_high_threshold(sweep, medium_threshold=0.70)
+    """Choose qualifying HIGH coverage closest to the target share."""
+    _, medium = resolve_confidence_thresholds(sweep)
+    return choose_shared_high_threshold(sweep, medium_threshold=medium)
 
 
 def train_classifier(db: Session) -> int:
