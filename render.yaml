@@ -2,10 +2,15 @@ services:
   - type: web
     name: support-desk-api
     runtime: python
+    plan: free
+    region: singapore
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
       - key: SUPPORT_DESK_JWT_SECRET
         generateValue: true
       - key: SUPPORT_DESK_DEMO_PASSWORD
