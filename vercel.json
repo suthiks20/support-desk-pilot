@@ -3,14 +3,14 @@
   "buildCommand": "npm run build --prefix frontend",
   "outputDirectory": "frontend/dist",
   "rewrites": [
-    { "source": "/auth/:path*", "destination": "https://support-desk-api.onrender.com/auth/:path*" },
-    { "source": "/tickets/:path*", "destination": "https://support-desk-api.onrender.com/tickets/:path*" },
-    { "source": "/staff/:path*", "destination": "https://support-desk-api.onrender.com/staff/:path*" },
-    { "source": "/approvals/:path*", "destination": "https://support-desk-api.onrender.com/approvals/:path*" },
-    { "source": "/analytics/:path*", "destination": "https://support-desk-api.onrender.com/analytics/:path*" },
-    { "source": "/admin/:path*", "destination": "https://support-desk-api.onrender.com/admin/:path*" },
-    { "source": "/calculator", "destination": "https://support-desk-api.onrender.com/calculator" },
-    { "source": "/intake/:path*", "destination": "https://support-desk-api.onrender.com/intake/:path*" },
-    { "source": "/health", "destination": "https://support-desk-api.onrender.com/health" }
+    { "source": "/auth/:path*", "destination": "https://support-desk-api-jlss.onrender.com/auth/:path*" },
+    { "source": "/tickets/:path*", "destination": "https://support-desk-api-jlss.onrender.com/tickets/:path*" },
+    { "source": "/staff/:path*", "destination": "https://support-desk-api-jlss.onrender.com/staff/:path*" },
+    { "source": "/approvals/:path*", "destination": "https://support-desk-api-jlss.onrender.com/approvals/:path*" },
+    { "source": "/analytics/:path*", "destination": "https://support-desk-api-jlss.onrender.com/analytics/:path*" },
+    { "source": "/admin/:path*", "destination": "https://support-desk-api-jlss.onrender.com/admin/:path*" },
+    { "source": "/calculator", "destination": "https://support-desk-api-jlss.onrender.com/calculator" },
+    { "source": "/intake/:path*", "destination": "https://support-desk-api-jlss.onrender.com/intake/:path*" },
+    { "source": "/health", "destination": "https://support-desk-api-jlss.onrender.com/health" }
   ]
 }
