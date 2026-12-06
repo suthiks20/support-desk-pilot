@@ -98,7 +98,12 @@ def test_control_ticket_skips_questions_and_uses_legacy_route(client, db_session
 
     response = client.post(
         "/tickets",
-        json={"category": "Other / unclear", "title": "Unclear application issue", "description": "I am not sure which team can help."},
+        json={
+            "category": "Other / unclear",
+            "title": "Unclear application issue",
+            "description": "I am not sure which team can help.",
+            "is_urgent": True,
+        },
         headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 201
@@ -109,6 +114,7 @@ def test_control_ticket_skips_questions_and_uses_legacy_route(client, db_session
     ticket = db_session.query(Ticket).filter_by(id=body["id"]).one()
     assert ticket.need_answer is None
     assert ticket.affected_answer is None
+    assert ticket.is_urgent is True
 
 
 def test_ticket_status_is_private_to_owner(client, db_session):

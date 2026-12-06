@@ -32,6 +32,11 @@ describe("employee ticket portal", () => {
     expect(screen.getByLabelText("What is affected?")).toBeInTheDocument();
     expect(screen.getByLabelText("Are you blocked?")).toBeInTheDocument();
     expect(screen.getByLabelText("Is this a request for access or a permission change?")).toBeInTheDocument();
+    expect(screen.getByLabelText("Urgent / outage?")).toBeInTheDocument();
+    expect(screen.getByLabelText("Device type (optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Operating system (optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("VPN client version (optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("VPN error text (optional)")).toBeInTheDocument();
   });
 
   it("submits control tickets without treatment questions", async () => {
@@ -80,6 +85,50 @@ describe("employee ticket portal", () => {
         return Promise.resolve({
           ok: true,
           json: async () => ({ access_token: "token", user: { display_name: "Treatment Employee", role: "employee", experiment_arm: "treatment" } }),
+        });
+
+        it("shows a team-specific clarification card and submits one answer", async () => {
+          const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+            if (url === "/auth/login") {
+              return Promise.resolve({
+                ok: true,
+                json: async () => ({ access_token: "token", user: { display_name: "Treatment Employee", role: "employee", experiment_arm: "treatment" } }),
+              });
+            }
+            if (url === "/intake/start") {
+              return Promise.resolve({ ok: true, json: async () => ({ event_id: 18, experiment_arm: "treatment" }) });
+            }
+            if (url === "/tickets" && init?.method === "POST") {
+              return Promise.resolve({ ok: true, json: async () => ({ ticket_id: 9, status: "assigned" }) });
+            }
+            if (url === "/tickets") {
+              return Promise.resolve({
+                ok: true,
+                json: async () => [{
+                  id: 9, category: "Other / unclear", title: "Access problem", status: "clarifying",
+                  status_message: "Please clarify", experiment_arm: "treatment", approval_status: null,
+                  assigned_team: "Network Access", confidence: 0.8, confidence_band: "medium",
+                  parent_ticket_id: null, csat_score: null, reopened_at: null,
+                  clarification_question: "What is the most important detail for Network Access to know?",
+                }],
+              });
+            }
+            if (url === "/tickets/9/clarify" && init?.method === "POST") {
+              return Promise.resolve({ ok: true, json: async () => ({ ticket_id: 9, status: "assigned", status_message: "Routed" }) });
+            }
+            return Promise.resolve({ ok: true, json: async () => [] });
+          });
+          vi.stubGlobal("fetch", fetchMock);
+          render(<App />);
+          fireEvent.change(screen.getByLabelText("Username"), { target: { value: "treatment_employee" } });
+          fireEvent.change(screen.getByLabelText("Password"), { target: { value: "demo-password" } });
+          fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+          expect(await screen.findByText("What is the most important detail for Network Access to know?")).toBeInTheDocument();
+          fireEvent.change(screen.getByLabelText("Clarification answer for ticket 9"), { target: { value: "VPN client fails at login" } });
+          fireEvent.click(screen.getByRole("button", { name: "Send clarification" }));
+          expect(await screen.findByText("Clarification submitted for ticket #9.")).toBeInTheDocument();
+          const clarifyCall = fetchMock.mock.calls.find(([url]) => url === "/tickets/9/clarify");
+          expect(JSON.parse(String(clarifyCall?.[1]?.body))).toEqual({ answer: "VPN client fails at login" });
         });
       }
       if (url === "/intake/start") {
@@ -269,12 +318,14 @@ describe("employee ticket portal", () => {
       stuckThresholds={null}
       onStuckThresholdChange={() => {}}
       onSaveStuckThresholds={() => {}}
+      week6Gate={{ passed: false, coverage: 0.2, precision: 0.8, evaluated_tickets: 100, high_band_tickets: 20, minimum_coverage: 0.3, minimum_precision: 0.9 }}
     />);
     expect(screen.getByText("Synthetic data - no real accuracy or effect is claimed")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "SCALE" })).toBeInTheDocument();
     expect(screen.getByText("Pass · primary resolution")).toBeInTheDocument();
     expect(screen.getByText("Pass · target 90%")).toBeInTheDocument();
     expect(screen.getAllByText("Pass · target 75%")).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Week-6 routing gate" })).toHaveTextContent("NOT PASSED");
   });
 
   it("lets the admin change shadow mode", () => {
@@ -293,10 +344,13 @@ describe("employee ticket portal", () => {
       stuckThresholds={null}
       onStuckThresholdChange={() => {}}
       onSaveStuckThresholds={() => {}}
+      workflowSettings={{ clarification_timeout_minutes: 120, triage_weekly_capacity_minutes: 1200 }}
     />);
     fireEvent.click(screen.getByLabelText("Shadow mode (model suggestions go to human triage)"));
     expect(onThresholdChange).toHaveBeenCalledWith({ high_threshold: 0.9, medium_threshold: 0.75, shadow_mode: false });
     fireEvent.click(screen.getByRole("button", { name: "Save thresholds" }));
     expect(onSaveThresholds).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("Clarification timeout minutes")).toBeInTheDocument();
+    expect(screen.getByLabelText("Weekly triage capacity minutes")).toBeInTheDocument();
   });
 });

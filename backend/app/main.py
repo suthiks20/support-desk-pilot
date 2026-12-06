@@ -17,6 +17,7 @@ from app.ml.text import build_routing_text
 from app.routing import get_confidence_thresholds, get_shadow_mode, route_ticket
 from app.routes import admin as admin_routes
 from app.routes import analytics as analytics_routes
+from app.routes import analytics_classifier as analytics_classifier_routes
 from app.routes import approvals as approval_routes
 from app.routes import calculator as calculator_routes
 from app.routes import employee as employee_routes
@@ -28,14 +29,7 @@ from app.services.assignment import record_assignment
 from app.services.approvals import create_approval_request
 from app.services.intake import submit_intake_event
 from app.services.triage import triage_capacity_state
-
-STATUS_MESSAGES = {
-    "triage": "Your request is waiting for a support specialist to review it.",
-    "assigned": "Your request has been sent to the support team shown below.",
-    "in_progress": "A support specialist is working on your request.",
-    "closed": "Your request has been marked as resolved.",
-}
-
+from app.services.serialization import serialize_ticket, serialize_user
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -79,53 +73,7 @@ app.include_router(calculator_routes.router)
 app.include_router(employee_routes.router)
 app.include_router(admin_routes.router)
 app.include_router(analytics_routes.router)
-
-
-def serialize_user(user: User) -> UserResponse:
-    """Build a safe user response including the stable employee assignment."""
-
-    arm = stable_arm(user.employee_id) if user.role == "employee" and user.employee_id else None
-    return UserResponse.model_validate(user).model_copy(update={"experiment_arm": arm})
-
-
-def serialize_ticket(ticket: Ticket) -> TicketResponse:
-    """Map persisted state to the employee-facing ticket response."""
-
-    approval_status = ticket.approval_requests[0].status if ticket.approval_requests else None
-    status_message = (
-        "Your request is waiting for a human approval decision."
-        if approval_status == "pending"
-        else STATUS_MESSAGES.get(ticket.status, "Your request has been received.")
-    )
-    return TicketResponse(
-        id=ticket.id,
-        category=ticket.category,
-        title=ticket.title,
-        description=ticket.description,
-        status=ticket.status,
-        status_message=status_message,
-        experiment_arm=ticket.experiment_arm,
-        assigned_team=ticket.resolving_team,
-        first_resolver_team=ticket.first_resolver_team,
-        fixed_by_team=ticket.fixed_by_team,
-        confidence=ticket.confidence,
-        confidence_band=ticket.confidence_band,
-        approval_status=approval_status,
-        parent_ticket_id=ticket.parent_ticket_id,
-        csat_score=ticket.csat_score,
-        csat_at=ticket.csat_at,
-        reopened_at=ticket.reopened_at,
-        is_urgent=ticket.is_urgent,
-        status_update_message=ticket.status_update_message,
-        clarification_question=(
-            f"What is the most important detail for {ticket.resolving_team} to know?"
-            if ticket.status == "clarifying" else None
-        ),
-        clarifying_asked_at=ticket.clarifying_asked_at,
-        clarifying_answered_at=ticket.clarifying_answered_at,
-        created_at=ticket.created_at,
-        updated_at=ticket.updated_at,
-    )
+app.include_router(analytics_classifier_routes.router)
 
 
 @app.get("/health")
@@ -200,6 +148,7 @@ def create_ticket(
         experiment_arm=arm,
         status="new",
         synthetic=True,
+        scenario="pilot",
         created_at=now,
         updated_at=now,
         parent_ticket_id=payload.parent_ticket_id,
@@ -212,19 +161,22 @@ def create_ticket(
     db.flush()
     submit_intake_event(db, user, arm, payload.intake_event_id, ticket.id, now)
 
+    routing_description = payload.description
+    if arm == "treatment":
+        routing_description += (
+            f". Device type: {payload.device_type or 'not stated'}"
+            f". OS: {payload.os_name or 'not stated'}"
+            f". VPN client: {payload.vpn_client_version or 'not stated'}"
+            f". VPN error: {payload.vpn_error_text or 'not stated'}"
+        )
     routing_text = build_routing_text(
         payload.category,
         payload.title,
         payload.need_answer if arm == "treatment" else None,
         payload.affected_answer if arm == "treatment" else None,
         payload.blocked_answer if arm == "treatment" else None,
-        payload.description,
+        routing_description,
     )
-    if arm == "treatment":
-        if payload.device_type or payload.os_name:
-            routing_text += f". Device type: {payload.device_type or 'not stated'}. OS: {payload.os_name or 'not stated'}"
-        if payload.vpn_client_version or payload.vpn_error_text:
-            routing_text += f". VPN client: {payload.vpn_client_version or 'not stated'}. VPN error: {payload.vpn_error_text or 'not stated'}"
     high_threshold, medium_threshold = get_confidence_thresholds(db)
     settings = get_settings()
     route = route_ticket(

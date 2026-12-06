@@ -22,6 +22,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_team_lead: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    authority: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     tickets: Mapped[list["Ticket"]] = relationship(back_populates="employee")
@@ -190,5 +191,6 @@ class RoutingSettings(Base):
     clarification_timeout_minutes: Mapped[int] = mapped_column(Integer, default=120)
     triage_weekly_capacity_minutes: Mapped[int] = mapped_column(Integer, default=1200)
     approval_at_creation_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    approval_swap_threshold_hours: Mapped[float] = mapped_column(Float, default=3.5)
     updated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -65,6 +65,8 @@ def upgrade_sqlite_schema(database_engine=engine) -> None:
             user_columns = {column["name"] for column in inspector.get_columns("users")}
             if "is_team_lead" not in user_columns:
                 connection.exec_driver_sql("ALTER TABLE users ADD COLUMN is_team_lead BOOLEAN NOT NULL DEFAULT 0")
+            if "authority" not in user_columns:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN authority VARCHAR(80)")
     if "routing_settings" in inspector.get_table_names():
         existing = {column["name"] for column in inspector.get_columns("routing_settings")}
         with database_engine.begin() as connection:
@@ -77,6 +79,7 @@ def upgrade_sqlite_schema(database_engine=engine) -> None:
                 "clarification_timeout_minutes",
                 "triage_weekly_capacity_minutes",
                 "approval_at_creation_enabled",
+                "approval_swap_threshold_hours",
             ):
                 if name not in existing:
                     if name == "p_h":
@@ -87,6 +90,8 @@ def upgrade_sqlite_schema(database_engine=engine) -> None:
                         definition = "INTEGER NOT NULL DEFAULT " + ("120" if name == "clarification_timeout_minutes" else "1200")
                     elif name == "approval_at_creation_enabled":
                         definition = "BOOLEAN NOT NULL DEFAULT 1"
+                    elif name == "approval_swap_threshold_hours":
+                        definition = "FLOAT NOT NULL DEFAULT 3.5"
                     else:
                         definition = "FLOAT"
                     connection.exec_driver_sql(f"ALTER TABLE routing_settings ADD COLUMN {name} {definition}")

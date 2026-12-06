@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from app.classifier import predict_team, predict_top_teams
 from app.constants import HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
 from app.models import RoutingSettings
+from app.services.thresholds import choose_medium_threshold
 from sqlalchemy.orm import Session
 
 HUMAN_TRIAGE = "Human Triage"
@@ -52,8 +53,7 @@ def get_confidence_thresholds(db: Session) -> tuple[float, float]:
                 float(thresholds.get("medium", MEDIUM_CONFIDENCE)),
             )
         return HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
-    medium = max(settings.p_h - settings.t_hours / settings.d_hours, MEDIUM_CONFIDENCE)
-    return settings.high_threshold, medium
+    return settings.high_threshold, choose_medium_threshold(settings.p_h, settings.t_hours, settings.d_hours)
 
 
 def get_break_even(db: Session) -> float:

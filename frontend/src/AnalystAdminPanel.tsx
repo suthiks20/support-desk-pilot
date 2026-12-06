@@ -57,7 +57,9 @@ export type Decision = {
   reopen_difference_ci: { estimate: number | null; lower: number | null; upper: number | null };
 };
 export type ApprovalAudit = { id: number; ticket_id: number; employee_name: string; ticket_title: string; action_type: string; status: string; decision_note: string | null; context_summary?: string | null; authority?: string | null };
-export type ApprovalSettings = { approval_at_creation_enabled: boolean; measured_wait_hours: number | null };
+export type ApprovalSettings = { approval_at_creation_enabled: boolean; measured_wait_hours: number | null; approval_swap_threshold_hours?: number };
+export type RoutingWorkflowSettings = { clarification_timeout_minutes: number; triage_weekly_capacity_minutes: number };
+export type Week6Gate = { passed: boolean; coverage: number; precision: number | null; evaluated_tickets: number; high_band_tickets: number; minimum_coverage: number; minimum_precision: number };
 
 function formatRate(rate: number | null) {
   return rate === null ? "No closed tickets" : `${(rate * 100).toFixed(1)}%`;
@@ -81,6 +83,12 @@ export default function AnalystAdminPanel({
   approvalSettings = null,
   onApprovalSettingsChange = () => undefined,
   onSaveApprovalSettings = () => undefined,
+  workflowSettings = null,
+  onWorkflowSettingsChange = () => undefined,
+  onSaveWorkflowSettings = () => undefined,
+  week6Gate = null,
+  scenario = "baseline",
+  onScenarioChange = () => undefined,
 }: {
   role: "analyst" | "admin";
   summary: Summary | null;
@@ -99,10 +107,25 @@ export default function AnalystAdminPanel({
   approvalSettings?: ApprovalSettings | null;
   onApprovalSettingsChange?: (value: ApprovalSettings) => void;
   onSaveApprovalSettings?: () => void;
+  workflowSettings?: RoutingWorkflowSettings | null;
+  onWorkflowSettingsChange?: (value: RoutingWorkflowSettings) => void;
+  onSaveWorkflowSettings?: () => void;
+  week6Gate?: Week6Gate | null;
+  scenario?: "baseline" | "pilot" | "pilot_illustrative" | "all";
+  onScenarioChange?: (scenario: "baseline" | "pilot" | "pilot_illustrative" | "all") => void;
 }) {
   return (
     <div>
       <p className="mb-4 rounded-lg border border-[#d6ded7] bg-[#f3f5f2] px-3 py-2 text-sm font-medium text-[#38443b]">Synthetic data - no real accuracy or effect is claimed</p>
+      <label className="mb-4 flex items-center gap-3 text-sm font-medium">Analytics scenario
+        <select aria-label="Analytics scenario" value={scenario} onChange={(event) => onScenarioChange(event.target.value as "baseline" | "pilot" | "pilot_illustrative" | "all")} className="h-9 rounded-md border border-[#d6ded7] bg-white px-2">
+          <option value="baseline">Baseline seeded history</option>
+          <option value="pilot">Live pilot tickets</option>
+          <option value="pilot_illustrative">Illustrative pilot simulation</option>
+          <option value="all">All scenarios</option>
+        </select>
+      </label>
+      {scenario === "pilot_illustrative" && <p role="alert" className="mb-4 rounded-lg bg-[#fff7e9] px-3 py-2 text-sm font-medium text-[#745321]">ILLUSTRATIVE - NOT EVIDENCE</p>}
       {summary && <>
         <p className="mb-4 rounded-lg bg-[#edf3ee] px-3 py-2 text-xs font-medium text-[#245640]">{summary.label} · {summary.total_tickets.toLocaleString()} synthetic tickets</p>
         <div className="mb-5 grid grid-cols-2 gap-3">
@@ -137,6 +160,12 @@ export default function AnalystAdminPanel({
         <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
           {Object.entries(decision.rules).map(([rule, passed]) => <li key={rule} className={`rounded-md px-3 py-2 ${passed ? "bg-[#edf3ee] text-[#245640]" : "bg-[#f3f5f2] text-[#647168]"}`}>{passed ? "Pass" : "Not met"} · {rule.replaceAll("_", " ")}</li>)}
         </ul>
+      </section>}
+      {week6Gate && <section aria-label="Week-6 routing gate" className="mt-6 rounded-lg border border-[#dce3dc] p-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#778078]">Week-6 go-live gate · synthetic closed-ticket shadow predictions</p>
+        <h3 className="mt-1 text-lg font-semibold">{week6Gate.passed ? "PASS" : "NOT PASSED"}</h3>
+        <p className="mt-1 text-sm text-[#647168]">High-band share {(week6Gate.coverage * 100).toFixed(1)}% (minimum {(week6Gate.minimum_coverage * 100).toFixed(0)}%) · precision {week6Gate.precision === null ? "not measurable" : `${(week6Gate.precision * 100).toFixed(1)}%`} (minimum {(week6Gate.minimum_precision * 100).toFixed(0)}%)</p>
+        <p className="mt-1 text-xs text-[#778078]">{week6Gate.high_band_tickets} of {week6Gate.evaluated_tickets} closed tickets met the HIGH threshold.</p>
       </section>}
       {shadowReport && <div className="mt-6 border-t border-[#edf0ec] pt-5">
         <h3 className="font-semibold">Classifier shadow report</h3>
@@ -212,7 +241,22 @@ export default function AnalystAdminPanel({
         <h3 className="font-semibold">Approval timing policy</h3>
         <p className="mt-1 text-xs text-[#778078]">Measured approval wait: {approvalSettings.measured_wait_hours === null ? "no decided approvals" : `${approvalSettings.measured_wait_hours.toFixed(2)}h`} · deck rule: use only if the week-2 wait is about 2h or more.</p>
         <label className="mt-3 flex items-center gap-3 text-sm font-medium"><input type="checkbox" checked={approvalSettings.approval_at_creation_enabled} onChange={(event) => onApprovalSettingsChange({ ...approvalSettings, approval_at_creation_enabled: event.target.checked })} className="size-4 accent-[#174c3d]" />Create treatment approvals at intake</label>
+        <label className="mt-3 block text-sm font-medium">Approval swap threshold (hours)
+          <input aria-label="Approval swap threshold hours" type="number" min="0" max="100" step="0.1" value={approvalSettings.approval_swap_threshold_hours ?? 3.5} onChange={(event) => onApprovalSettingsChange({ ...approvalSettings, approval_swap_threshold_hours: Number(event.target.value) })} className="mt-1 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
+        </label>
         <button type="button" disabled={busy} onClick={onSaveApprovalSettings} className="mt-3 h-9 rounded-md bg-[#174c3d] px-3 text-sm font-medium text-white">Save approval policy</button>
+      </div>}
+      {role === "admin" && workflowSettings && <div className="mt-7 border-t border-[#edf0ec] pt-5">
+        <h3 className="font-semibold">Routing workflow capacity</h3>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-medium">Clarification timeout (minutes)
+            <input aria-label="Clarification timeout minutes" type="number" min="1" max="1440" value={workflowSettings.clarification_timeout_minutes} onChange={(event) => onWorkflowSettingsChange({ ...workflowSettings, clarification_timeout_minutes: Number(event.target.value) })} className="mt-1 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
+          </label>
+          <label className="text-sm font-medium">Weekly triage capacity (minutes)
+            <input aria-label="Weekly triage capacity minutes" type="number" min="2" max="100000" value={workflowSettings.triage_weekly_capacity_minutes} onChange={(event) => onWorkflowSettingsChange({ ...workflowSettings, triage_weekly_capacity_minutes: Number(event.target.value) })} className="mt-1 h-10 w-full rounded-md border border-[#d6ded7] px-3" />
+          </label>
+        </div>
+        <button type="button" disabled={busy} onClick={onSaveWorkflowSettings} className="mt-3 h-9 rounded-md bg-[#174c3d] px-3 text-sm font-medium text-white">Save workflow settings</button>
       </div>}
       <p className="mt-4 text-xs leading-5 text-[#818a83]">{shadowReport?.label ?? "Shadow-mode estimate on synthetic data"}; seeded data is not evidence of a treatment effect.</p>
     </div>

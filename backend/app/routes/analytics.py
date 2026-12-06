@@ -11,63 +11,13 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import AssignmentHistory, AuditLog, IntakeEvent, RoutingDecision, Ticket, User
-from app.classifier import load_classifier
 from app.schemas import AnalystSummary, ArmMetrics, DecisionReport
 from app.services.assignment import misroute_status, ttfca_hours
 from app.services.buckets import compute_time_buckets
 from app.services.stats import bootstrap_treatment_control_difference, evaluate_pilot_decision
 from app.services.stuck import flag_queue_tickets
-from app.services.gate import evaluate_week6_gate
 
 router = APIRouter(prefix="/analytics", tags=["analyst reporting"])
-
-
-@router.get("/week6-gate")
-def week6_gate(
-    _: User = Depends(require_roles("analyst", "admin")),
-) -> dict[str, object]:
-    """Return the deployment gate for shadow predictions on closed tickets."""
-
-    artifact = load_classifier()
-    if artifact is None:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Synthetic model has not been trained")
-    return evaluate_week6_gate(artifact)
-
-
-@router.get("/shadow-report")
-def shadow_report(
-    _: User = Depends(require_roles("analyst", "admin")),
-) -> dict:
-    """Return hold-out precision and coverage by band, labeled as synthetic."""
-
-    artifact = load_classifier()
-    if artifact is None:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Synthetic model has not been trained")
-    metrics = artifact["metrics"]
-    bands = metrics["confidence_bands"]
-    required_precision = {"high": 0.90, "medium": 0.75}
-    report_bands = {}
-    for band in ("high", "medium", "low"):
-        band_metrics = bands[band]
-        minimum = required_precision.get(band)
-        precision = band_metrics["precision"] if band_metrics["count"] else None
-        report_bands[band] = {
-            "share": band_metrics["share"],
-            "holdout_precision": precision,
-            "minimum_precision": minimum,
-            "passes": bool(precision is not None and minimum is not None and precision >= minimum)
-            if minimum is not None
-            else None,
-        }
-    return {
-        "synthetic": True,
-        "label": "Shadow-mode estimate on synthetic data",
-        "model_version": metrics["model_version"],
-        "holdout_size": metrics["holdout_size"],
-        "overall_accuracy": metrics["overall_accuracy"],
-        "bands": report_bands,
-        "reliability": metrics["reliability"],
-    }
 
 
 def _hours(ticket: Ticket) -> float | None:
@@ -248,12 +198,15 @@ def _build_summary(db: Session, scenario: str | None = None) -> AnalystSummary:
 
 @router.get("/summary", response_model=AnalystSummary)
 def summary(
+    scenario: str = "baseline",
     db: Session = Depends(get_db),
     _: User = Depends(require_roles("analyst", "admin")),
 ) -> AnalystSummary:
     """Compare the requested synthetic outcome and time-bucket metrics by arm."""
 
-    return _build_summary(db)
+    if scenario not in {"baseline", "pilot", "pilot_illustrative", "all"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid scenario filter")
+    return _build_summary(db, None if scenario == "all" else scenario)
 
 
 def _reopen_safety_stop(tickets: list[Ticket], now: datetime) -> bool:
@@ -281,14 +234,20 @@ def _reopen_safety_stop(tickets: list[Ticket], now: datetime) -> bool:
 
 @router.get("/decision", response_model=DecisionReport)
 def decision(
+    scenario: str = "baseline",
     db: Session = Depends(get_db),
     _: User = Depends(require_roles("analyst", "admin")),
 ) -> DecisionReport:
     """Apply deck scale/iterate/stop rules using employee-cluster bootstrap intervals."""
 
-    baseline_summary = _build_summary(db, scenario="baseline")
+    if scenario not in {"baseline", "pilot", "pilot_illustrative", "all"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid scenario filter")
+    baseline_summary = _build_summary(db, None if scenario == "all" else scenario)
     summary_by_arm = {arm: metrics.model_dump() for arm, metrics in baseline_summary.by_arm.items()}
-    tickets = db.query(Ticket).filter(Ticket.synthetic.is_(True), Ticket.scenario == "baseline").all()
+    ticket_query = db.query(Ticket).filter(Ticket.synthetic.is_(True))
+    if scenario != "all":
+        ticket_query = ticket_query.filter(Ticket.scenario == scenario)
+    tickets = ticket_query.all()
     resolution_ci = bootstrap_treatment_control_difference(tickets, resamples=2000, seed=20261204)
     reopen_ci = bootstrap_treatment_control_difference(
         tickets,

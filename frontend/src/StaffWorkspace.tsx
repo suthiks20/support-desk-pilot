@@ -5,6 +5,8 @@ import AnalystAdminPanel, {
   type AuditEvent,
   type ApprovalAudit,
   type ApprovalSettings,
+  type RoutingWorkflowSettings,
+  type Week6Gate,
   type Decision,
   type ShadowReport,
   type StuckThresholds,
@@ -34,6 +36,9 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
   const [reload, setReload] = useState(0);
   const [approvalAudit, setApprovalAudit] = useState<ApprovalAudit[]>([]);
   const [approvalSettings, setApprovalSettings] = useState<ApprovalSettings | null>(null);
+  const [workflowSettings, setWorkflowSettings] = useState<RoutingWorkflowSettings | null>(null);
+  const [week6Gate, setWeek6Gate] = useState<Week6Gate | null>(null);
+  const [scenario, setScenario] = useState<"baseline" | "pilot" | "pilot_illustrative" | "all">("baseline");
   const [capacity, setCapacity] = useState<{ used_minutes: number; capacity_minutes: number; overflow_count: number } | null>(null);
 
   useEffect(() => {
@@ -54,28 +59,32 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
           const data = await apiRequest<Approval[]>("/approvals", {}, session.access_token);
           if (active) setApprovals(data);
         } else if (role === "analyst") {
-          const [data, report, pilotDecision, sample] = await Promise.all([
-            apiRequest<Summary>("/analytics/summary", {}, session.access_token),
+          const [data, report, pilotDecision, sample, gate] = await Promise.all([
+            apiRequest<Summary>(`/analytics/summary?scenario=${scenario}`, {}, session.access_token),
             apiRequest<ShadowReport>("/analytics/shadow-report", {}, session.access_token),
-            apiRequest<Decision>("/analytics/decision", {}, session.access_token),
+            apiRequest<Decision>(`/analytics/decision?scenario=${scenario}`, {}, session.access_token),
             apiRequest<ApprovalAudit[]>("/approvals/audit-sample", {}, session.access_token),
+            apiRequest<Week6Gate>("/analytics/week6-gate", {}, session.access_token),
           ]);
           if (active) {
             setSummary(data);
             setShadowReport(report);
             setDecision(pilotDecision);
             setApprovalAudit(sample);
+            setWeek6Gate(gate);
           }
         } else if (role === "admin") {
-          const [metrics, settings, stuckSettings, events, report, pilotDecision, sample, approvalPolicy] = await Promise.all([
-            apiRequest<Summary>("/analytics/summary", {}, session.access_token),
+          const [metrics, settings, stuckSettings, events, report, pilotDecision, sample, approvalPolicy, workflowPolicy, gate] = await Promise.all([
+            apiRequest<Summary>(`/analytics/summary?scenario=${scenario}`, {}, session.access_token),
             apiRequest<Thresholds>("/admin/thresholds", {}, session.access_token),
             apiRequest<StuckThresholds>("/admin/stuck-thresholds", {}, session.access_token),
             apiRequest<AuditEvent[]>("/admin/audit", {}, session.access_token),
             apiRequest<ShadowReport>("/analytics/shadow-report", {}, session.access_token),
-            apiRequest<Decision>("/analytics/decision", {}, session.access_token),
+            apiRequest<Decision>(`/analytics/decision?scenario=${scenario}`, {}, session.access_token),
             apiRequest<ApprovalAudit[]>("/approvals/audit-sample", {}, session.access_token),
             apiRequest<ApprovalSettings>("/admin/approval-settings", {}, session.access_token),
+            apiRequest<RoutingWorkflowSettings>("/admin/routing-workflow-settings", {}, session.access_token),
+            apiRequest<Week6Gate>("/analytics/week6-gate", {}, session.access_token),
           ]);
           if (active) {
             setSummary(metrics);
@@ -86,6 +95,8 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
             setDecision(pilotDecision);
             setApprovalAudit(sample);
             setApprovalSettings(approvalPolicy);
+            setWorkflowSettings(workflowPolicy);
+            setWeek6Gate(gate);
           }
         }
       } catch (reason) {
@@ -98,7 +109,7 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [role, session, reload]);
+  }, [role, session, reload, scenario]);
 
   async function perform(action: () => Promise<unknown>, success: string) {
     setBusy(true);
@@ -175,6 +186,17 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
     );
   }
 
+  async function saveWorkflowSettings() {
+    if (!workflowSettings) return;
+    await perform(
+      async () => {
+        const saved = await apiRequest<RoutingWorkflowSettings>("/admin/routing-workflow-settings", { method: "PUT", body: JSON.stringify(workflowSettings) }, session.access_token);
+        setWorkflowSettings(saved);
+      },
+      "Clarification timeout and triage capacity saved and audited.",
+    );
+  }
+
   const title = role === "triage_agent" ? "Triage queue"
     : role === "resolver" ? "Resolver team queue"
       : role === "approver" ? "Approval lane"
@@ -227,6 +249,12 @@ export default function StaffWorkspace({ session, onSignOut }: Props) {
           approvalSettings={approvalSettings}
           onApprovalSettingsChange={setApprovalSettings}
           onSaveApprovalSettings={() => void saveApprovalSettings()}
+          workflowSettings={workflowSettings}
+          onWorkflowSettingsChange={setWorkflowSettings}
+          onSaveWorkflowSettings={() => void saveWorkflowSettings()}
+          week6Gate={week6Gate}
+          scenario={scenario}
+          onScenarioChange={setScenario}
         />
       )}
     </section>

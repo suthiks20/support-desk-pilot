@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.constants import HIGH_CONFIDENCE, MEDIUM_CONFIDENCE
 from app.ml.text import build_routing_text
 from app.models import Ticket
+from app.services.thresholds import choose_high_threshold as choose_shared_high_threshold
 
 MODEL_VERSION = "synthetic-tfidf-logreg-calibrated-v2"
 MODEL_PATH = Path(__file__).resolve().parents[2] / "artifacts" / "team_classifier.joblib"
@@ -103,6 +104,7 @@ def train_model(
     threshold_sweep_rows = threshold_sweep(confidences, correct)
     chosen_high_threshold = choose_high_threshold(threshold_sweep_rows)
     break_even = 0.70
+    medium_threshold = break_even
 
     band_metrics: dict[str, dict[str, float | int]] = {}
     for name in ("high", "medium", "low"):
@@ -125,7 +127,7 @@ def train_model(
         "train_size": len(train_texts),
         "holdout_size": len(test_texts),
         "overall_accuracy": round(sum(correct) / len(correct), 4),
-        "thresholds": {"high": chosen_high_threshold, "medium": break_even},
+        "thresholds": {"high": chosen_high_threshold, "medium": medium_threshold},
         "threshold_sweep": threshold_sweep_rows,
         "confidence_bands": band_metrics,
         "reliability": _reliability_table(confidences, correct),
@@ -160,16 +162,7 @@ def threshold_sweep(
 
 def choose_high_threshold(sweep: list[dict[str, float | int]]) -> float:
     """Choose the lowest threshold meeting precision and coverage gates."""
-
-    eligible = [
-        row
-        for row in sorted(sweep, key=lambda item: float(item["threshold"]))
-        if float(row["threshold"]) >= 0.75
-    ]
-    for row in eligible:
-        if float(row["precision"]) >= 0.90 and float(row["coverage"]) >= 0.30:
-            return float(row["threshold"])
-    return 0.95
+    return choose_shared_high_threshold(sweep, medium_threshold=0.70)
 
 
 def train_classifier(db: Session) -> int:
@@ -179,6 +172,7 @@ def train_classifier(db: Session) -> int:
         db.query(Ticket)
         .filter(
             Ticket.synthetic.is_(True),
+            Ticket.scenario == "baseline",
             Ticket.status == "closed",
         )
         .all()
