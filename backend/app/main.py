@@ -78,15 +78,21 @@ app.include_router(analytics_routes.router)
 app.include_router(analytics_classifier_routes.router)
 
 
-@app.get("/health")
-def health_check(db: Session = Depends(get_db)) -> dict[str, str | bool]:
-    """Expose liveness, synthetic-data status, and whether baseline rows exist."""
+_baseline_seeded = False
 
-    seeded = db.query(Ticket).filter(
-        Ticket.synthetic.is_(True),
-        Ticket.scenario == "baseline",
-    ).first() is not None
-    return {"status": "ok", "data": "synthetic", "seeded": seeded}
+
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health_check(db: Session = Depends(get_db)) -> dict[str, str | bool]:
+    """Expose liveness without waiting for a database connection once seeded."""
+
+    global _baseline_seeded
+    if not _baseline_seeded:
+        # A session takes no pool connection until it is queried.
+        _baseline_seeded = db.query(Ticket.id).filter(
+            Ticket.synthetic.is_(True),
+            Ticket.scenario == "baseline",
+        ).first() is not None
+    return {"status": "ok", "data": "synthetic", "seeded": _baseline_seeded}
 
 
 @app.post("/auth/login", response_model=TokenResponse)

@@ -458,13 +458,13 @@ def test_week6_gate_computes_closed_ticket_shadow_predictions(client, db_session
             closed_at=now,
         ))
     db_session.commit()
-    monkeypatch.setattr("app.services.gate.predict_team", lambda _: ("Network Access", 0.95, "test-model"))
+    monkeypatch.setattr("app.services.gate.load_classifier", lambda: _fake_artifact(0.95))
     headers = login_headers(client, analyst.username, "gate-password")
     passed = client.get("/analytics/week6-gate", headers=headers)
     assert passed.status_code == 200
     assert passed.json()["passed"] is True
     assert passed.json()["evaluated_tickets"] == 10
-    monkeypatch.setattr("app.services.gate.predict_team", lambda _: ("Network Access", 0.5, "test-model"))
+    monkeypatch.setattr("app.services.gate.load_classifier", lambda: _fake_artifact(0.5))
     failed = client.get("/analytics/week6-gate", headers=headers)
     assert failed.json()["passed"] is False
     assert failed.json()["coverage"] == 0
@@ -678,3 +678,17 @@ def test_medium_band_ticket_enters_clarifying_status(client, db_session, monkeyp
     )
     assert created.status_code == 201
     assert created.json()["status"] == "clarifying"
+
+
+def _fake_artifact(confidence: float) -> dict:
+    """Stand in for the trained model with a fixed Network Access probability."""
+
+    import numpy as np
+
+    class FakeModel:
+        classes_ = np.array(["Network Access", "Other"])
+
+        def predict_proba(self, texts):
+            return np.array([[confidence, 1 - confidence] for _ in texts])
+
+    return {"model": FakeModel()}
